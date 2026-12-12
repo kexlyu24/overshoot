@@ -2,30 +2,43 @@ import { timeFromFrameNumber, type AmProject } from '@web-motion/am-core';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { patchMp4 } from './mp4QualityBypass.js';
 
+export interface Mp4ExportRenderFrameOptions {
+  width?: number;
+  height?: number;
+  suppressCheckerboard?: boolean;
+}
+
 /**
  * Lightweight duck-typed renderer contract consumed by the offline MP4 exporter.
- * Compatible with `AmSceneRenderer` both with and without `renderOfflineAudioMix`.
+ * Compatible with `AmSceneRenderer` both with and without `prepareFrame` / `renderOfflineAudioMix`.
  */
 export interface Mp4ExportRenderer {
-  renderFrame(timeMs: number): unknown;
+  prepareFrame?: (timeMs: number) => Promise<void>;
+  renderFrame(timeMs: number, options?: Mp4ExportRenderFrameOptions): unknown;
   renderOfflineAudioMix?: (
     totalTimeMs?: number,
     sampleRate?: number,
   ) => Promise<AudioBuffer | null>;
 }
 
+export type Mp4BitrateMode = 'variable' | 'constant';
+
 export interface Mp4ExportOptions {
   project: AmProject;
   canvas: HTMLCanvasElement;
   renderer: Mp4ExportRenderer;
-  /** Output width in pixels (defaults to `project.scene.width`, rounded to even >= 2). */
+  /** Output width in pixels (defaults to `project.scene.exportWidth || project.scene.width`, rounded to even >= 2). */
   width?: number;
-  /** Output height in pixels (defaults to `project.scene.height`, rounded to even >= 2). */
+  /** Output height in pixels (defaults to `project.scene.exportHeight || project.scene.height`, rounded to even >= 2). */
   height?: number;
   /** Output frame rate (defaults to `project.scene.fps || 60`). */
   fps?: number;
-  /** Target video bitrate in bits/sec (defaults to `8_000_000`). */
+  /** Target video bitrate in bits/sec (defaults to `20_000_000`). */
   videoBitrate?: number;
+  /** Video bitrate control mode: `'variable'` (VBR, default) or `'constant'` (CBR). */
+  bitrateMode?: Mp4BitrateMode;
+  /** Preferred WebCodecs hardware acceleration mode (`prefer-hardware`, `prefer-software`, or `no-preference`). */
+  hardwareAcceleration?: HardwareAcceleration;
   /** Whether to include offline-mixed AAC audio when available (defaults to `true`). */
   includeAudio?: boolean;
   /** Target AAC audio bitrate in bits/sec (defaults to `192_000`). */
@@ -56,13 +69,14 @@ export interface Mp4ExportResult {
   totalFrames: number;
   hasAudio: boolean;
   videoCodec: string;
+  bitrateMode: Mp4BitrateMode;
   durationMs: number;
   elapsedMs: number;
   tiktokQualityBypassApplied: boolean;
 }
 
 const DEFAULT_FPS = 60;
-const DEFAULT_VIDEO_BITRATE = 8_000_000;
+const DEFAULT_VIDEO_BITRATE = 20_000_000;
 const DEFAULT_AUDIO_BITRATE = 192_000;
 const DEFAULT_AUDIO_SAMPLE_RATE = 48_000;
 const AUDIO_CHUNK_FRAMES = 1024;
@@ -74,8 +88,14 @@ const UI_YIELD_AUDIO_CHUNK_INTERVAL = 32;
 
 /**
  * Candidate H.264 / AVC profiles & levels ordered from highest fidelity/level down.
- * `avc1.640033` (High L5.1) is required for 1080×1920 @ 60fps.
+ * `avc1.640033` (High L5.1) covers 1080×1920 @ 60fps; `avc1.640034` (High L5.2)
+ * is prepended automatically for >1080p (1440p / 4K @ 60fps).
  */
+const H264_HIGH_RES_CODECS = [
+  'avc1.640034', // High L5.2 (4K @ 60fps)
+  'avc1.4d0034', // Main L5.2
+] as const;
+
 const H264_CODEC_CANDIDATES = [
   'avc1.640033', // High L5.1
   'avc1.64002a', // High L4.2
@@ -209,19 +229,47 @@ export function normalizeEvenDimension(v: number): number {
 }
 
 /**
- * Computes aspect-ratio-preserving, H.264-even dimensions capped to `maxShortSide`.
- * Passing `maxShortSide = null` preserves the original dimensions (rounded to even integers).
- * Never upscales if the source short side is already `<= maxShortSide`.
+ * Resolves the preferred base export dimensions for an Alight Motion scene,
+ * honoring `exportWidth` / `exportHeight` from XML when present and falling back to `width` / `height`.
+ */
+export function resolveProjectBaseDimensions(scene: {
+  width: number;
+  height: number;
+  exportWidth?: number;
+  exportHeight?: number;
+}): { width: number; height: number } {
+  const rawW =
+    scene.exportWidth !== undefined && Number.isFinite(scene.exportWidth) && scene.exportWidth > 0
+      ? scene.exportWidth
+      : scene.width;
+  const rawH =
+    scene.exportHeight !== undefined &&
+    Number.isFinite(scene.exportHeight) &&
+    scene.exportHeight > 0
+      ? scene.exportHeight
+      : scene.height;
+  return {
+    width: normalizeEvenDimension(rawW),
+    height: normalizeEvenDimension(rawH),
+  };
+}
+
+/**
+ * Computes aspect-ratio-preserving, H.264-even dimensions for a target short side.
+ * Passing `targetShortSide = null` preserves the source dimensions (rounded to even integers).
+ * By default (`allowUpscale = false`), avoids upscaling sources already smaller than `targetShortSide`;
+ * pass `allowUpscale = true` to compute native high-res target dimensions (e.g. 540x960 -> 1080x1920 / 4K).
  */
 export function computeScaledDimensions(
   srcW: number,
   srcH: number,
-  maxShortSide: number | null,
+  targetShortSide: number | null,
+  allowUpscale = false,
 ): { width: number; height: number } {
   const safeW = Number.isFinite(srcW) && srcW > 0 ? srcW : 2;
   const safeH = Number.isFinite(srcH) && srcH > 0 ? srcH : 2;
 
-  if (maxShortSide === null || !Number.isFinite(maxShortSide) || maxShortSide <= 0) {
+  if (targetShortSide === null || !Number.isFinite(targetShortSide) || targetShortSide <= 0) {
     return {
       width: normalizeEvenDimension(safeW),
       height: normalizeEvenDimension(safeH),
@@ -229,14 +277,14 @@ export function computeScaledDimensions(
   }
 
   const shortSide = Math.min(safeW, safeH);
-  if (shortSide <= maxShortSide) {
+  if (!allowUpscale && shortSide <= targetShortSide) {
     return {
       width: normalizeEvenDimension(safeW),
       height: normalizeEvenDimension(safeH),
     };
   }
 
-  const scale = maxShortSide / shortSide;
+  const scale = targetShortSide / shortSide;
   return {
     width: normalizeEvenDimension(safeW * scale),
     height: normalizeEvenDimension(safeH * scale),
@@ -245,13 +293,15 @@ export function computeScaledDimensions(
 
 /**
  * Probes candidate H.264 (AVC) WebCodecs `VideoEncoderConfig`s in priority order,
- * checking `'prefer-hardware'` before `'no-preference'` for each codec string.
+ * requesting quality latency mode and VBR bitrate mode with automatic compatibility fallback.
  */
 export async function probeH264Codec(
   width: number,
   height: number,
   fps: number,
   bitrate: number,
+  hardwarePreference?: HardwareAcceleration,
+  bitrateMode: Mp4BitrateMode = 'variable',
 ): Promise<VideoEncoderConfig | null> {
   if (typeof VideoEncoder === 'undefined' || typeof VideoEncoder.isConfigSupported !== 'function') {
     return null;
@@ -262,34 +312,53 @@ export async function probeH264Codec(
   const safeFps = Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_FPS;
   const safeBitrate =
     Number.isFinite(bitrate) && bitrate > 0 ? Math.round(bitrate) : DEFAULT_VIDEO_BITRATE;
+  const resolvedBitrateMode: Mp4BitrateMode = bitrateMode === 'constant' ? 'constant' : 'variable';
 
-  for (const codec of H264_CODEC_CANDIDATES) {
-    for (const hardwareAcceleration of HW_ACCEL_MODES) {
-      const candidate: VideoEncoderConfig = {
-        codec,
-        width: normW,
-        height: normH,
-        bitrate: safeBitrate,
-        framerate: safeFps,
-        hardwareAcceleration,
-        avc: { format: 'avc' },
-      };
+  const codecCandidates: readonly string[] =
+    normW * normH > 1920 * 1080
+      ? [...H264_HIGH_RES_CODECS, ...H264_CODEC_CANDIDATES]
+      : H264_CODEC_CANDIDATES;
 
-      try {
-        const support = await VideoEncoder.isConfigSupported(candidate);
-        if (support?.supported) {
-          return {
-            ...candidate,
-            ...(support.config ?? {}),
-          };
+  const accelModes: readonly HardwareAcceleration[] =
+    hardwarePreference === 'prefer-software'
+      ? ['prefer-software', 'no-preference']
+      : hardwarePreference === 'no-preference'
+        ? ['no-preference', 'prefer-hardware']
+        : HW_ACCEL_MODES;
+
+  const runProbePass = async (includeQualityHints: boolean): Promise<VideoEncoderConfig | null> => {
+    for (const codec of codecCandidates) {
+      for (const hardwareAcceleration of accelModes) {
+        const candidate: VideoEncoderConfig = {
+          codec,
+          width: normW,
+          height: normH,
+          bitrate: safeBitrate,
+          framerate: safeFps,
+          hardwareAcceleration,
+          ...(includeQualityHints
+            ? { latencyMode: 'quality' as const, bitrateMode: resolvedBitrateMode }
+            : {}),
+          avc: { format: 'avc' },
+        };
+
+        try {
+          const support = await VideoEncoder.isConfigSupported(candidate);
+          if (support?.supported) {
+            return {
+              ...candidate,
+              ...(support.config ?? {}),
+            };
+          }
+        } catch {
+          // Unsupported profile/level/option combinations may throw on some browsers; try next candidate.
         }
-      } catch {
-        // Unsupported profile/level combinations may throw on some browsers; try next candidate.
       }
     }
-  }
+    return null;
+  };
 
-  return null;
+  return (await runProbePass(true)) ?? (await runProbePass(false));
 }
 
 /**
@@ -363,8 +432,9 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
     throw new Error('Project duration must be greater than 0 ms to export MP4.');
   }
 
-  const outW = normalizeEvenDimension(options.width ?? project.scene.width);
-  const outH = normalizeEvenDimension(options.height ?? project.scene.height);
+  const baseDims = resolveProjectBaseDimensions(project.scene);
+  const outW = normalizeEvenDimension(options.width ?? baseDims.width);
+  const outH = normalizeEvenDimension(options.height ?? baseDims.height);
   const rawFps = options.fps ?? project.scene.fps;
   const fps = Number.isFinite(rawFps) && rawFps > 0 ? rawFps : DEFAULT_FPS;
   const fphs = Math.max(1, Math.round(fps * 100));
@@ -375,6 +445,8 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
     options.videoBitrate > 0
       ? Math.round(options.videoBitrate)
       : DEFAULT_VIDEO_BITRATE;
+  const requestedBitrateMode: Mp4BitrateMode =
+    options.bitrateMode === 'constant' ? 'constant' : 'variable';
   const tiktokQualityBypass = Boolean(options.tiktokQualityBypass);
   const includeAudio = options.includeAudio !== false || tiktokQualityBypass;
   const audioBitrate =
@@ -442,7 +514,14 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
     });
 
     const videoConfig = await Promise.race([
-      probeH264Codec(outW, outH, fps, videoBitrate),
+      probeH264Codec(
+        outW,
+        outH,
+        fps,
+        videoBitrate,
+        options.hardwareAcceleration,
+        requestedBitrateMode,
+      ),
       abortPromise,
     ]);
     checkCancelledOrErrored();
@@ -532,7 +611,7 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
     });
 
     const frameDurationUs = Math.max(1, Math.round(1_000_000 / fps));
-    const keyFrameInterval = Math.max(1, Math.round(fps));
+    const keyFrameInterval = Math.max(1, Math.round(fps * 2));
 
     videoEncoder = new VideoEncoder({
       output: (chunk, meta) => {
@@ -561,27 +640,37 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
     });
     videoEncoder.configure(videoConfig);
 
-    // Optional reusable 2D scaling canvas when output dimensions differ from WebGL canvas backing store.
-    let scaleCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
-    let scaleCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
-    if (outW !== canvas.width || outH !== canvas.height) {
+    // Lazily allocated 2D scaling canvas fallback only when renderer does not resize the backing canvas natively.
+    let scaleTarget: {
+      canvas: HTMLCanvasElement | OffscreenCanvas;
+      ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    } | null = null;
+    const ensureScaleTarget = (): {
+      canvas: HTMLCanvasElement | OffscreenCanvas;
+      ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    } => {
+      if (scaleTarget) return scaleTarget;
+      let el: HTMLCanvasElement | OffscreenCanvas | null = null;
+      let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
       if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-        const el = document.createElement('canvas');
-        el.width = outW;
-        el.height = outH;
-        scaleCanvas = el;
-        scaleCtx = el.getContext('2d');
+        const domCanvas = document.createElement('canvas');
+        domCanvas.width = outW;
+        domCanvas.height = outH;
+        el = domCanvas;
+        ctx = domCanvas.getContext('2d');
       } else if (typeof OffscreenCanvas !== 'undefined') {
-        const el = new OffscreenCanvas(outW, outH);
-        scaleCanvas = el;
-        scaleCtx = el.getContext('2d');
+        const offCanvas = new OffscreenCanvas(outW, outH);
+        el = offCanvas;
+        ctx = offCanvas.getContext('2d');
       }
-      if (!scaleCanvas || !scaleCtx) {
+      if (!el || !ctx) {
         throw new Error('Failed to create 2D scaling canvas for MP4 export.');
       }
-      scaleCtx.imageSmoothingEnabled = true;
-      scaleCtx.imageSmoothingQuality = 'high';
-    }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      scaleTarget = { canvas: el, ctx };
+      return scaleTarget;
+    };
 
     const videoPercentCap = hasAudio ? 85 : 95;
     const videoStartWallMs = nowMs();
@@ -595,13 +684,22 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
       }
 
       const timeMs = Math.min(totalTimeMs, timeFromFrameNumber(frameIdx, fphs));
-      renderer.renderFrame(timeMs);
+      if (typeof renderer.prepareFrame === 'function') {
+        await Promise.race([renderer.prepareFrame(timeMs), abortPromise]);
+        checkCancelledOrErrored();
+      }
+      renderer.renderFrame(timeMs, {
+        width: outW,
+        height: outH,
+        suppressCheckerboard: true,
+      });
 
       let frameSource: CanvasImageSource = canvas;
-      if (scaleCanvas && scaleCtx) {
-        scaleCtx.clearRect(0, 0, outW, outH);
-        scaleCtx.drawImage(canvas, 0, 0, outW, outH);
-        frameSource = scaleCanvas;
+      if (outW !== canvas.width || outH !== canvas.height) {
+        const target2d = ensureScaleTarget();
+        target2d.ctx.clearRect(0, 0, outW, outH);
+        target2d.ctx.drawImage(canvas, 0, 0, outW, outH);
+        frameSource = target2d.canvas;
       }
 
       const timestamp = Math.round((frameIdx * 1_000_000) / fps);
@@ -814,6 +912,7 @@ export async function exportProjectToMp4(options: Mp4ExportOptions): Promise<Mp4
       totalFrames,
       hasAudio,
       videoCodec: videoConfig.codec,
+      bitrateMode: videoConfig.bitrateMode === 'constant' ? 'constant' : 'variable',
       durationMs: totalTimeMs,
       elapsedMs,
       tiktokQualityBypassApplied,

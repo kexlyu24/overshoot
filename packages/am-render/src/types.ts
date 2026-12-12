@@ -152,12 +152,22 @@ export interface AmSceneRendererOptions {
   onAudioDecoded?: (uri: string) => void;
 }
 
+export interface RenderFrameOptions {
+  /** Optional output framebuffer width in pixels (defaults to `project.scene.width`). */
+  width?: number;
+  /** Optional output framebuffer height in pixels (defaults to `project.scene.height`). */
+  height?: number;
+  /** When true, skips drawing the transparency checkerboard backdrop (used during export). */
+  suppressCheckerboard?: boolean;
+}
+
 export interface AmSceneRenderer {
   readonly gl: WebGL2RenderingContext;
   setCatalog(catalog: EffectCatalog): void;
   setProject(project: AmProject | null): void;
   updateProject(project: AmProject): void;
-  renderFrame(timeMs: number): RenderStats;
+  prepareFrame(timeMs: number): Promise<void>;
+  renderFrame(timeMs: number, options?: RenderFrameOptions): RenderStats;
   renderFrameNumber(frame: number): RenderStats;
   setLayerVisibilityOverride(layerId: string, hidden: boolean | null): void;
   getLayerStates(timeMs: number): LayerRenderState[];

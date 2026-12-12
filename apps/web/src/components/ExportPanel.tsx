@@ -5,6 +5,8 @@ import {
   computeScaledDimensions,
   exportProjectToMp4,
   isWebCodecsMp4Supported,
+  resolveProjectBaseDimensions,
+  type Mp4BitrateMode,
   type Mp4ExportProgress,
 } from '../export/mp4Exporter.js';
 
@@ -22,32 +24,41 @@ export interface ExportPanelProps {
   onSerializeXml?: (project: AmProject) => string;
 }
 
-type ResolutionPreset = 'original' | '1080' | '720' | '540';
+type ResolutionPreset = 'original' | '2160' | '1440' | '1080' | '720' | '540';
 type FpsPreset = 'project' | '60' | '30' | '24';
-type QualityPreset = 'high' | 'standard' | 'compact';
+type QualityPreset = 'master' | 'ultra' | 'high' | 'standard' | 'compact' | 'custom';
+type EncoderPreset = 'prefer-hardware' | 'prefer-software';
 
 const RESOLUTION_PRESETS: ReadonlyArray<{
   value: ResolutionPreset;
   label: string;
-  maxShortSide: number | null;
+  targetShortSide: number | null;
 }> = [
-  { value: 'original', label: 'Original', maxShortSide: null },
-  { value: '1080', label: '1080p', maxShortSide: 1080 },
-  { value: '720', label: '720p', maxShortSide: 720 },
-  { value: '540', label: '540p', maxShortSide: 540 },
+  { value: 'original', label: 'Original', targetShortSide: null },
+  { value: '2160', label: '4K (2160p)', targetShortSide: 2160 },
+  { value: '1440', label: '2K (1440p)', targetShortSide: 1440 },
+  { value: '1080', label: '1080p', targetShortSide: 1080 },
+  { value: '720', label: '720p', targetShortSide: 720 },
+  { value: '540', label: '540p', targetShortSide: 540 },
 ];
 
 const QUALITY_PRESETS: Record<
-  QualityPreset,
+  Exclude<QualityPreset, 'custom'>,
   { label: string; bitrate: number; mbpsLabel: string }
 > = {
-  high: { label: 'High (12 Mbps)', bitrate: 12_000_000, mbpsLabel: '12 Mbps' },
-  standard: { label: 'Standard (8 Mbps)', bitrate: 8_000_000, mbpsLabel: '8 Mbps' },
-  compact: { label: 'Compact (4 Mbps)', bitrate: 4_000_000, mbpsLabel: '4 Mbps' },
+  master: { label: 'Master (50 Mbps)', bitrate: 50_000_000, mbpsLabel: '50 Mbps' },
+  ultra: { label: 'Ultra (35 Mbps)', bitrate: 35_000_000, mbpsLabel: '35 Mbps' },
+  high: { label: 'High (20 Mbps)', bitrate: 20_000_000, mbpsLabel: '20 Mbps' },
+  standard: { label: 'Standard (12 Mbps)', bitrate: 12_000_000, mbpsLabel: '12 Mbps' },
+  compact: { label: 'Compact (6 Mbps)', bitrate: 6_000_000, mbpsLabel: '6 Mbps' },
 };
 
-function getMaxShortSide(preset: ResolutionPreset): number | null {
+function getTargetShortSide(preset: ResolutionPreset): number | null {
   switch (preset) {
+    case '2160':
+      return 2160;
+    case '1440':
+      return 1440;
     case '1080':
       return 1080;
     case '720':
@@ -58,6 +69,11 @@ function getMaxShortSide(preset: ResolutionPreset): number | null {
     default:
       return null;
   }
+}
+
+function clampCustomMbps(raw: number): number {
+  if (!Number.isFinite(raw)) return 25;
+  return Math.max(1, Math.min(150, Math.round(raw)));
 }
 
 function formatEtaShort(etaMs: number | null): string | null {
@@ -149,9 +165,12 @@ export function ExportPanel({
   onSeek,
   onSerializeXml,
 }: ExportPanelProps) {
-  const [resolutionPreset, setResolutionPreset] = useState<ResolutionPreset>('original');
+  const [resolutionPreset, setResolutionPreset] = useState<ResolutionPreset>('1080');
   const [fpsPreset, setFpsPreset] = useState<FpsPreset>('project');
-  const [qualityPreset, setQualityPreset] = useState<QualityPreset>('standard');
+  const [qualityPreset, setQualityPreset] = useState<QualityPreset>('high');
+  const [customBitrateMbps, setCustomBitrateMbps] = useState<number>(25);
+  const [bitrateMode, setBitrateMode] = useState<Mp4BitrateMode>('variable');
+  const [encoderPreset, setEncoderPreset] = useState<EncoderPreset>('prefer-hardware');
   const [includeAudio, setIncludeAudio] = useState(true);
   const [tiktokQualityBypass, setTiktokQualityBypass] = useState(true);
   const [isExportingMp4, setIsExportingMp4] = useState(false);
@@ -215,21 +234,33 @@ export function ExportPanel({
   const currentFrame = Math.max(0, Math.floor((currentTimeMs / 1000) * fps));
 
   const resolvedFps = fpsPreset === 'project' ? fps : Number(fpsPreset);
-  const selectedDims = project
+  const baseDims = project ? resolveProjectBaseDimensions(project.scene) : null;
+  const selectedDims = baseDims
     ? computeScaledDimensions(
-        project.scene.width,
-        project.scene.height,
-        getMaxShortSide(resolutionPreset),
+        baseDims.width,
+        baseDims.height,
+        getTargetShortSide(resolutionPreset),
+        true,
       )
     : null;
+  const resolvedBitrate =
+    qualityPreset === 'custom'
+      ? clampCustomMbps(customBitrateMbps) * 1_000_000
+      : QUALITY_PRESETS[qualityPreset].bitrate;
+  const resolvedBitrateLabel =
+    qualityPreset === 'custom'
+      ? `${clampCustomMbps(customBitrateMbps)} Mbps`
+      : QUALITY_PRESETS[qualityPreset].mbpsLabel;
+  const resolvedRateControlShort = bitrateMode === 'constant' ? 'CBR' : 'VBR';
   const resolutionOptions = RESOLUTION_PRESETS.map((preset) => {
-    if (!project) {
+    if (!baseDims) {
       return { value: preset.value, label: preset.label };
     }
     const dims = computeScaledDimensions(
-      project.scene.width,
-      project.scene.height,
-      preset.maxShortSide,
+      baseDims.width,
+      baseDims.height,
+      preset.targetShortSide,
+      true,
     );
     return {
       value: preset.value,
@@ -265,13 +296,15 @@ export function ExportPanel({
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    const exportBase = resolveProjectBaseDimensions(project.scene);
     const dims = computeScaledDimensions(
-      project.scene.width,
-      project.scene.height,
-      getMaxShortSide(resolutionPreset),
+      exportBase.width,
+      exportBase.height,
+      getTargetShortSide(resolutionPreset),
+      true,
     );
     const targetFps = fpsPreset === 'project' ? fps : Number(fpsPreset);
-    const videoBitrate = QUALITY_PRESETS[qualityPreset].bitrate;
+    const videoBitrate = resolvedBitrate;
 
     setIsExportingMp4(true);
     setMp4Progress({
@@ -294,6 +327,8 @@ export function ExportPanel({
         height: dims.height,
         fps: targetFps,
         videoBitrate,
+        bitrateMode,
+        hardwareAcceleration: encoderPreset,
         includeAudio: includeAudio || tiktokQualityBypass,
         tiktokQualityBypass,
         signal: controller.signal,
@@ -311,10 +346,11 @@ export function ExportPanel({
 
       const sizeMb = (result.blob.size / (1024 * 1024)).toFixed(2);
       const audioLabel = result.hasAudio ? 'with AAC audio' : 'video only';
+      const rateModeLabel = result.bitrateMode === 'constant' ? 'CBR' : 'VBR';
       const bypassLabel = result.tiktokQualityBypassApplied ? ' · TikTok quality bypass' : '';
       const elapsedLabel = formatElapsedTime(result.elapsedMs);
       setStatusMessage(
-        `Exported ${outName} (${sizeMb} MB · ${result.videoCodec} · ${result.width}×${result.height} @ ${result.fps} fps · ${audioLabel}${bypassLabel} · ${elapsedLabel}).`,
+        `Exported ${outName} (${sizeMb} MB · ${result.videoCodec} ${rateModeLabel} · ${result.width}×${result.height} @ ${result.fps} fps · ${audioLabel}${bypassLabel} · ${elapsedLabel}).`,
       );
     } catch (err) {
       if (!mountedRef.current) return;
@@ -353,13 +389,24 @@ export function ExportPanel({
       return;
     }
     try {
-      renderer?.renderFrame(currentTimeMs);
+      const snapDims = resolveProjectBaseDimensions(project.scene);
+      renderer?.renderFrame(currentTimeMs, {
+        width: snapDims.width,
+        height: snapDims.height,
+        suppressCheckerboard: true,
+      });
       const dataUrl = canvas.toDataURL('image/png');
       const outName = `${baseName}-frame-${currentFrame}.png`;
       triggerDownloadUrl(dataUrl, outName);
-      setStatusMessage(`Downloaded PNG snapshot (${outName}).`);
+      setStatusMessage(`Downloaded PNG snapshot (${outName} · ${snapDims.width}×${snapDims.height}).`);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to capture PNG snapshot.');
+    } finally {
+      try {
+        renderer?.renderFrame(currentTimeMs);
+      } catch {
+        // ignore preview restore errors
+      }
     }
   };
 
@@ -455,14 +502,14 @@ export function ExportPanel({
     };
 
     const startWallMs = performance.now();
-    renderer.renderFrame(0);
     onSeek(0);
+    renderer.renderFrame(0, { suppressCheckerboard: true });
     recorder.start(250);
 
     const step = (now: number) => {
       if (cancelledRef.current) return;
       const elapsed = Math.min(totalTime, Math.max(0, now - startWallMs));
-      renderer.renderFrame(elapsed);
+      renderer.renderFrame(elapsed, { suppressCheckerboard: true });
       setRecordTimeMs(Math.round(elapsed));
       setProgress(Math.min(100, (elapsed / totalTime) * 100));
 
@@ -580,13 +627,15 @@ export function ExportPanel({
                   <span className="wm-status-badge status-linked">Frame-Accurate WebCodecs</span>
                 </div>
                 <p>
-                  Offline H.264 MP4 render (
+                  Offline native-resolution H.264 MP4 render (
                   <span className="wm-mono">
                     {selectedDims ? `${selectedDims.width}×${selectedDims.height}` : '—'}
                   </span>{' '}
                   · <span className="wm-mono">{resolvedFps} fps</span> ·{' '}
-                  <span className="wm-mono">{QUALITY_PRESETS[qualityPreset].mbpsLabel}</span>) with
-                  deterministic frame stepping and optional AAC audio.
+                  <span className="wm-mono">
+                    {resolvedBitrateLabel} {resolvedRateControlShort}
+                  </span>
+                  ) with deterministic frame stepping and optional AAC audio.
                 </p>
               </div>
               {isExportingMp4 ? (
@@ -714,9 +763,111 @@ export function ExportPanel({
                   disabled={mp4ControlsDisabled}
                   onChange={(e) => setQualityPreset(e.target.value as QualityPreset)}
                 >
+                  <option value="master">{QUALITY_PRESETS.master.label}</option>
+                  <option value="ultra">{QUALITY_PRESETS.ultra.label}</option>
                   <option value="high">{QUALITY_PRESETS.high.label}</option>
                   <option value="standard">{QUALITY_PRESETS.standard.label}</option>
                   <option value="compact">{QUALITY_PRESETS.compact.label}</option>
+                  <option value="custom">Custom Mbps…</option>
+                </select>
+              </label>
+
+              {qualityPreset === 'custom' && (
+                <label
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                    flex: '0.75 1 88px',
+                    minWidth: 0,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    Mbps
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={150}
+                    step={1}
+                    aria-label="Custom MP4 bitrate in Mbps"
+                    className="wm-speed-select wm-mono"
+                    style={mp4SelectStyle}
+                    value={customBitrateMbps}
+                    disabled={mp4ControlsDisabled}
+                    onChange={(e) => setCustomBitrateMbps(clampCustomMbps(Number(e.target.value)))}
+                  />
+                </label>
+              )}
+
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  flex: '1 1 118px',
+                  minWidth: 0,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '10.5px',
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  Bitrate Mode
+                </span>
+                <select
+                  className="wm-speed-select"
+                  style={mp4SelectStyle}
+                  aria-label="MP4 bitrate control mode"
+                  value={bitrateMode}
+                  disabled={mp4ControlsDisabled}
+                  onChange={(e) => setBitrateMode(e.target.value as Mp4BitrateMode)}
+                >
+                  <option value="variable">VBR (Variable)</option>
+                  <option value="constant">CBR (Constant)</option>
+                </select>
+              </label>
+
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  flex: '1.1 1 130px',
+                  minWidth: 0,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '10.5px',
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  Encoder
+                </span>
+                <select
+                  className="wm-speed-select"
+                  style={mp4SelectStyle}
+                  aria-label="MP4 encoder preference"
+                  value={encoderPreset}
+                  disabled={mp4ControlsDisabled}
+                  onChange={(e) => setEncoderPreset(e.target.value as EncoderPreset)}
+                >
+                  <option value="prefer-hardware">Hardware (Fast)</option>
+                  <option value="prefer-software">Software (Sharper)</option>
                 </select>
               </label>
             </div>

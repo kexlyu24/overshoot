@@ -9,6 +9,7 @@ import {
   computeContoursBounds,
   trimContoursByProgress,
 } from './shapeRasterizer.js';
+import { MediaManager } from './mediaManager.js';
 import {
   loadGoogleFont,
   parseAmFontUri,
@@ -640,5 +641,158 @@ describe('AmAudioEngine waveforms, eager decoding & offline mix', () => {
     expect(src.gainEvents.length).toBeGreaterThanOrEqual(8);
 
     engine.dispose();
+  });
+});
+
+describe('MediaManager offline video seek and mipmaps', () => {
+  const originalHtmlVideoElement = (globalThis as Record<string, unknown>).HTMLVideoElement;
+  const originalHtmlImageElement = (globalThis as Record<string, unknown>).HTMLImageElement;
+
+  afterEach(() => {
+    if (originalHtmlVideoElement === undefined) {
+      delete (globalThis as Record<string, unknown>).HTMLVideoElement;
+    } else {
+      (globalThis as Record<string, unknown>).HTMLVideoElement = originalHtmlVideoElement;
+    }
+    if (originalHtmlImageElement === undefined) {
+      delete (globalThis as Record<string, unknown>).HTMLImageElement;
+    } else {
+      (globalThis as Record<string, unknown>).HTMLImageElement = originalHtmlImageElement;
+    }
+  });
+
+  it('awaits video seeked event during seekVideoAndWait and suppresses redundant async rerenders', async () => {
+    class FakeVideoElement {
+      public readyState = 4;
+      public duration = 5.0;
+      public videoWidth = 1080;
+      public videoHeight = 1920;
+      public width = 1080;
+      public height = 1920;
+      public seeking = false;
+      private _currentTime = 0;
+      private listeners = new Map<string, Set<() => void>>();
+
+      get currentTime(): number {
+        return this._currentTime;
+      }
+      set currentTime(val: number) {
+        this._currentTime = val;
+        this.seeking = true;
+        setTimeout(() => {
+          this.seeking = false;
+          this.emit('seeked');
+        }, 5);
+      }
+
+      addEventListener(type: string, fn: () => void): void {
+        let set = this.listeners.get(type);
+        if (!set) {
+          set = new Set();
+          this.listeners.set(type, set);
+        }
+        set.add(fn);
+      }
+      removeEventListener(type: string, fn: () => void): void {
+        this.listeners.get(type)?.delete(fn);
+      }
+      emit(type: string): void {
+        for (const fn of Array.from(this.listeners.get(type) ?? [])) {
+          fn();
+        }
+      }
+      pause(): void {}
+      removeAttribute(): void {}
+      load(): void {}
+    }
+
+    (globalThis as Record<string, unknown>).HTMLVideoElement = FakeVideoElement;
+    const onFrameReady = vi.fn();
+    const mgr = new MediaManager({ onMediaFrameReady: onFrameReady });
+    const fakeVideo = new FakeVideoElement();
+    mgr.linkElement('video:clip.mp4', fakeVideo as unknown as HTMLVideoElement, 'clip.mp4');
+
+    mgr.setSuppressFrameReadyCallback(true);
+    await mgr.seekVideoAndWait('video:clip.mp4', 1250);
+    mgr.setSuppressFrameReadyCallback(false);
+
+    expect(fakeVideo.currentTime).toBeCloseTo(1.25, 4);
+    expect(fakeVideo.seeking).toBe(false);
+    expect(onFrameReady).not.toHaveBeenCalled();
+
+    // Already at target time -> resolves immediately without triggering another seek
+    const beforeSeek = fakeVideo.currentTime;
+    await mgr.seekVideoAndWait('video:clip.mp4', 1250);
+    expect(fakeVideo.currentTime).toBe(beforeSeek);
+  });
+
+  it('generates mipmaps with LINEAR_MIPMAP_LINEAR for static images but keeps LINEAR for videos', () => {
+    class FakeImageElement {
+      public naturalWidth = 1080;
+      public naturalHeight = 1920;
+      public width = 1080;
+      public height = 1920;
+    }
+    class FakeVideoElement {
+      public readyState = 4;
+      public duration = 5;
+      public videoWidth = 1080;
+      public videoHeight = 1920;
+      public width = 1080;
+      public height = 1920;
+      public seeking = false;
+      public currentTime = 0;
+      addEventListener(): void {}
+      removeEventListener(): void {}
+      pause(): void {}
+      removeAttribute(): void {}
+      load(): void {}
+    }
+
+    (globalThis as Record<string, unknown>).HTMLImageElement = FakeImageElement;
+    (globalThis as Record<string, unknown>).HTMLVideoElement = FakeVideoElement;
+
+    const texParams: Array<[number, number]> = [];
+    const generateMipmap = vi.fn();
+    const fakeGl = {
+      TEXTURE0: 0x84c0,
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      LINEAR_MIPMAP_LINEAR: 0x2703,
+      CLAMP_TO_EDGE: 0x812f,
+      UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
+      UNPACK_FLIP_Y_WEBGL: 0x9240,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      createTexture: () => ({}),
+      activeTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      pixelStorei: vi.fn(),
+      texParameteri: (_target: number, pname: number, param: number) => {
+        texParams.push([pname, param]);
+      },
+      texImage2D: vi.fn(),
+      generateMipmap,
+    } as unknown as WebGL2RenderingContext;
+
+    const mgr = new MediaManager();
+    mgr.linkElement('img:hero.png', new FakeImageElement() as unknown as HTMLImageElement, 'hero.png');
+    mgr.getTextureForUri(fakeGl, 'img:hero.png');
+
+    expect(generateMipmap).toHaveBeenCalledTimes(1);
+    expect(texParams).toContainEqual([fakeGl.TEXTURE_MIN_FILTER, fakeGl.LINEAR_MIPMAP_LINEAR]);
+
+    texParams.length = 0;
+    generateMipmap.mockClear();
+
+    mgr.linkElement('vid:clip.mp4', new FakeVideoElement() as unknown as HTMLVideoElement, 'clip.mp4');
+    mgr.getTextureForUri(fakeGl, 'vid:clip.mp4', 0);
+
+    expect(generateMipmap).not.toHaveBeenCalled();
+    expect(texParams).toContainEqual([fakeGl.TEXTURE_MIN_FILTER, fakeGl.LINEAR]);
   });
 });

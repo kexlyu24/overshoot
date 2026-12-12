@@ -8,6 +8,7 @@ import {
   normalizeEvenDimension,
   probeAacCodec,
   probeH264Codec,
+  resolveProjectBaseDimensions,
   type Mp4ExportProgress,
   type Mp4ExportRenderer,
 } from './mp4Exporter';
@@ -485,8 +486,29 @@ describe('computeScaledDimensions', () => {
     expect(scaledOdd.width).toBe(720);
     expect(scaledOdd.height).toBe(1280);
 
-    // Do not upscale 540x960 when maxShortSide is 720
+    // Do not upscale 540x960 when maxShortSide is 720 by default
     expect(computeScaledDimensions(540, 960, 720)).toEqual({ width: 540, height: 960 });
+
+    // Allow native high-res upscaling when allowUpscale is true (e.g. 540x960 -> 1080p / 1440p / 4K)
+    expect(computeScaledDimensions(540, 960, 1080, true)).toEqual({ width: 1080, height: 1920 });
+    expect(computeScaledDimensions(540, 960, 1440, true)).toEqual({ width: 1440, height: 2560 });
+    expect(computeScaledDimensions(540, 960, 2160, true)).toEqual({ width: 2160, height: 3840 });
+    expect(computeScaledDimensions(1080, 1920, 720, true)).toEqual({ width: 720, height: 1280 });
+  });
+
+  it('resolveProjectBaseDimensions prefers XML exportWidth/exportHeight when valid', () => {
+    expect(
+      resolveProjectBaseDimensions({
+        width: 540,
+        height: 960,
+        exportWidth: 1080,
+        exportHeight: 1920,
+      }),
+    ).toEqual({ width: 1080, height: 1920 });
+    expect(resolveProjectBaseDimensions({ width: 540, height: 960 })).toEqual({
+      width: 540,
+      height: 960,
+    });
   });
 });
 
@@ -535,6 +557,38 @@ describe('isWebCodecsMp4Supported & codec probing', () => {
       sampleRate: 48_000,
       numberOfChannels: 2,
       bitrate: 192_000,
+    });
+  });
+
+  it('probes H.264 L5.2 for >1080p, sets quality latencyMode/VBR, and honors prefer-software', async () => {
+    const mock = installMockWebCodecs({
+      supportedVideoPredicate: (cfg) => cfg.codec === 'avc1.640034',
+    });
+
+    const chosen4k = await probeH264Codec(2160, 3840, 60, 50_000_000, 'prefer-software');
+    expect(chosen4k).toMatchObject({
+      codec: 'avc1.640034',
+      hardwareAcceleration: 'prefer-software',
+      latencyMode: 'quality',
+      bitrateMode: 'variable',
+    });
+    expect(mock.probedVideoConfigs[0]?.codec).toBe('avc1.640034');
+    expect(mock.probedVideoConfigs[0]?.hardwareAcceleration).toBe('prefer-software');
+
+    installMockWebCodecs();
+    const chosenCbr = await probeH264Codec(
+      1080,
+      1920,
+      60,
+      20_000_000,
+      'prefer-hardware',
+      'constant',
+    );
+    expect(chosenCbr).toMatchObject({
+      codec: 'avc1.640033',
+      bitrateMode: 'constant',
+      hardwareAcceleration: 'prefer-hardware',
+      latencyMode: 'quality',
     });
   });
 });
@@ -910,5 +964,73 @@ describe('exportProjectToMp4', () => {
         tiktokQualityBypass: true,
       }),
     ).rejects.toThrow(/AAC/i);
+  });
+
+  it('awaits prepareFrame, renders natively at high-res with suppressCheckerboard, and skips 2D scaling when canvas matches', async () => {
+    const mock = installMockWebCodecs();
+    const project = makeProject({
+      width: 540,
+      height: 960,
+      exportWidth: 1080,
+      exportHeight: 1920,
+      fps: 30,
+      fphs: 3000,
+      totalTime: 100,
+    });
+    const canvas = makeFakeCanvas(540, 960);
+    const callOrder: string[] = [];
+    const renderOptsSeen: Array<{ width?: number; height?: number; suppressCheckerboard?: boolean } | undefined> = [];
+
+    const renderer: Mp4ExportRenderer = {
+      async prepareFrame(timeMs: number) {
+        callOrder.push(`prepare:${timeMs}`);
+      },
+      renderFrame(timeMs: number, opts) {
+        callOrder.push(`render:${timeMs}`);
+        renderOptsSeen.push(opts);
+        // Simulate real WebGL2SceneRenderer resizing backing store natively
+        if (opts?.width && opts?.height) {
+          canvas.width = opts.width;
+          canvas.height = opts.height;
+        }
+      },
+    };
+
+    const result = await exportProjectToMp4({
+      project,
+      canvas,
+      renderer,
+      includeAudio: false,
+    });
+
+    // Respects exportWidth/exportHeight when explicit width/height omitted
+    expect(result.width).toBe(1080);
+    expect(result.height).toBe(1920);
+    expect(renderOptsSeen).toHaveLength(result.totalFrames);
+    expect(
+      renderOptsSeen.every(
+        (o) => o?.width === 1080 && o?.height === 1920 && o?.suppressCheckerboard === true,
+      ),
+    ).toBe(true);
+    // prepareFrame always executes right before renderFrame
+    expect(callOrder[0]?.startsWith('prepare:')).toBe(true);
+    expect(callOrder[1]?.startsWith('render:')).toBe(true);
+    // Because canvas was resized natively to 1080x1920, VideoFrame reads directly from canvas (no 2D scaleCanvas)
+    expect(mock.videoFrames.every((f) => f.source === canvas)).toBe(true);
+    // Default video bitrate upgraded to 20 Mbps for sharp motion graphics
+    expect(mock.videoEncoderConfigs[0]?.bitrate).toBe(20_000_000);
+    expect(mock.videoEncoderConfigs[0]?.bitrateMode).toBe('variable');
+    expect(result.bitrateMode).toBe('variable');
+
+    // Explicit CBR (constant) bitrateMode forwards through to VideoEncoder & result
+    const cbrResult = await exportProjectToMp4({
+      project,
+      canvas,
+      renderer,
+      includeAudio: false,
+      bitrateMode: 'constant',
+    });
+    expect(mock.videoEncoderConfigs[1]?.bitrateMode).toBe('constant');
+    expect(cbrResult.bitrateMode).toBe('constant');
   });
 });

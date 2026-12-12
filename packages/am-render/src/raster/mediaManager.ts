@@ -197,20 +197,29 @@ function uploadSourceToTexture(
   gl: WebGL2RenderingContext,
   source: TexImageSource,
   existingTexture: WebGLTexture | null,
+  enableMipmap = false,
 ): WebGLTexture {
   const tex = existingTexture ?? gl.createTexture();
   if (!tex) {
     throw new Error('Failed to create WebGLTexture in MediaManager.');
   }
+  const canMipmap = enableMipmap && typeof gl.generateMipmap === 'function';
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(
+    gl.TEXTURE_2D,
+    gl.TEXTURE_MIN_FILTER,
+    canMipmap ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+  );
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  if (canMipmap) {
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
   gl.bindTexture(gl.TEXTURE_2D, null);
   return tex;
 }
@@ -219,9 +228,14 @@ export class MediaManager {
   private records = new Map<string, InternalMediaRecord>();
   private gl: WebGL2RenderingContext | null = null;
   private onMediaFrameReady?: () => void;
+  private suppressFrameReadyCallback = false;
 
   constructor(private readonly options?: MediaManagerOptions) {
     this.onMediaFrameReady = options?.onMediaFrameReady;
+  }
+
+  setSuppressFrameReadyCallback(suppress: boolean): void {
+    this.suppressFrameReadyCallback = suppress;
   }
 
   private attachVideoFrameListeners(
@@ -230,7 +244,9 @@ export class MediaManager {
   ): void {
     const onFrameDecoded = (): void => {
       rec.textureDirty = true;
-      this.onMediaFrameReady?.();
+      if (!this.suppressFrameReadyCallback) {
+        this.onMediaFrameReady?.();
+      }
     };
     video.addEventListener('seeked', onFrameDecoded);
     video.addEventListener('loadeddata', onFrameDecoded);
@@ -238,6 +254,57 @@ export class MediaManager {
       video.removeEventListener('seeked', onFrameDecoded);
       video.removeEventListener('loadeddata', onFrameDecoded);
     };
+  }
+
+  /**
+   * Deterministically seeks a linked `<video>` media element to `videoTimeMs` and waits
+   * for the browser to decode the target frame (`seeked`), used during offline export.
+   */
+  async seekVideoAndWait(
+    uri: string,
+    videoTimeMs: number,
+    timeoutMs = 1500,
+  ): Promise<void> {
+    if (!uri || !Number.isFinite(videoTimeMs)) return;
+    const rec = this.records.get(uri);
+    const el = rec?.element;
+    if (!el || typeof HTMLVideoElement === 'undefined' || !(el instanceof HTMLVideoElement)) {
+      return;
+    }
+
+    const rawSec = Math.max(0, videoTimeMs / 1000);
+    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : Infinity;
+    const targetSec = Math.min(rawSec, Math.max(0, dur - 0.001));
+
+    if (!el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - targetSec) <= 0.004) {
+      rec.textureDirty = true;
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        el.removeEventListener('seeked', finish);
+        el.removeEventListener('error', finish);
+        rec.textureDirty = true;
+        resolve();
+      };
+      const timer = setTimeout(finish, Math.max(100, timeoutMs));
+      el.addEventListener('seeked', finish, { once: true });
+      el.addEventListener('error', finish, { once: true });
+      try {
+        if (Math.abs(el.currentTime - targetSec) > 0.004) {
+          el.currentTime = targetSec;
+        } else if (!el.seeking) {
+          finish();
+        }
+      } catch {
+        finish();
+      }
+    });
   }
 
   /**
@@ -546,8 +613,8 @@ export class MediaManager {
         const h = el.videoHeight || rec.entry.height || 512;
         rec.entry.width = w;
         rec.entry.height = h;
-        // Re-upload video texture every frame (or whenever dirty / time changed)
-        rec.texture = uploadSourceToTexture(gl, el, rec.texture);
+        // Re-upload video texture every frame (keep LINEAR without mipmaps for per-frame video upload)
+        rec.texture = uploadSourceToTexture(gl, el, rec.texture, false);
         rec.textureDirty = false;
         rec.lastVideoTime = el.currentTime;
         return { texture: rec.texture, width: w, height: h, isVideo: true };
@@ -564,7 +631,7 @@ export class MediaManager {
       // Fall through to synthetic placeholder until first video frame decodes
     } else if (el) {
       if (!rec.texture || rec.textureDirty) {
-        rec.texture = uploadSourceToTexture(gl, el, rec.texture);
+        rec.texture = uploadSourceToTexture(gl, el, rec.texture, true);
         rec.textureDirty = false;
       }
       return {
@@ -587,7 +654,7 @@ export class MediaManager {
       rec.textureDirty = true;
     }
     if (!rec.texture || rec.textureDirty) {
-      rec.texture = uploadSourceToTexture(gl, rec.fallbackCanvas, rec.texture);
+      rec.texture = uploadSourceToTexture(gl, rec.fallbackCanvas, rec.texture, true);
       rec.textureDirty = false;
     }
     return {

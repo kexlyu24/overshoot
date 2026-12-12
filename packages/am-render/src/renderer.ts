@@ -41,6 +41,7 @@ import type {
   EffectCatalogEntry,
   LayerRenderState,
   MediaAssetEntry,
+  RenderFrameOptions,
   RenderStats,
 } from './types.js';
 import type { IFboTarget } from './internal.js';
@@ -668,6 +669,55 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     });
   }
 
+  async prepareFrame(timeMs: number): Promise<void> {
+    if (!this.project || this.disposed) return;
+
+    const videoSeeks = new Map<string, number>();
+
+    const collect = (proj: AmProject, sceneTimeMs: number, depth: number): void => {
+      if (depth > MAX_NESTED_DEPTH) return;
+      for (const layer of proj.layers) {
+        if (!isRenderableLayerTag(layer.tag)) continue;
+        if (this.isLayerHidden(layer)) continue;
+        if (!isLayerActiveAtTime(layer.startTime, layer.endTime, sceneTimeMs)) continue;
+
+        if (layer.tag === 'embedScene' && layer.nestedScene) {
+          const hostFphs = this.getProjectFphs(proj.scene);
+          const retimed = retimeNestedScene(layer, sceneTimeMs, hostFphs);
+          if (retimed.visible) {
+            collect(layer.nestedScene, retimed.timeMs, depth + 1);
+          }
+          continue;
+        }
+
+        const mediaUri = layer.fillVideo ?? layer.fillImage ?? layer.src;
+        const isMediaFill =
+          (layer.fillType === 'media' || layer.tag === 'image' || layer.tag === 'video') &&
+          Boolean(mediaUri);
+        if (isMediaFill && mediaUri) {
+          const speed = layer.speed ?? 1;
+          const inTime = layer.inTime ?? 0;
+          const videoTimeMs = Math.max(0, (sceneTimeMs - layer.startTime) * speed + inTime);
+          videoSeeks.set(mediaUri, videoTimeMs);
+        }
+      }
+    };
+
+    collect(this.project, timeMs, 0);
+    if (videoSeeks.size === 0) return;
+
+    this.mediaManager.setSuppressFrameReadyCallback(true);
+    try {
+      await Promise.all(
+        Array.from(videoSeeks.entries(), ([uri, vTimeMs]) =>
+          this.mediaManager.seekVideoAndWait(uri, vTimeMs),
+        ),
+      );
+    } finally {
+      this.mediaManager.setSuppressFrameReadyCallback(false);
+    }
+  }
+
   renderFrameNumber(frame: number): RenderStats {
     if (!this.project) {
       this.clear('#ff000000');
@@ -687,7 +737,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     return this.renderFrame(timeMs);
   }
 
-  renderFrame(timeMs: number): RenderStats {
+  renderFrame(timeMs: number, options?: RenderFrameOptions): RenderStats {
     const startPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.lastRenderedTimeMs = timeMs;
 
@@ -740,11 +790,21 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
     const sceneW = Math.max(1, Math.min(this.maxTextureSize, Math.round(project.scene.width)));
     const sceneH = Math.max(1, Math.min(this.maxTextureSize, Math.round(project.scene.height)));
-    if (this.canvas.width !== sceneW || this.canvas.height !== sceneH) {
-      this.resize(sceneW, sceneH);
+    const requestedW =
+      options?.width !== undefined && Number.isFinite(options.width) && options.width > 0
+        ? options.width
+        : sceneW;
+    const requestedH =
+      options?.height !== undefined && Number.isFinite(options.height) && options.height > 0
+        ? options.height
+        : sceneH;
+    const renderW = Math.max(1, Math.min(this.maxTextureSize, Math.round(requestedW)));
+    const renderH = Math.max(1, Math.min(this.maxTextureSize, Math.round(requestedH)));
+    if (this.canvas.width !== renderW || this.canvas.height !== renderH) {
+      this.resize(renderW, renderH);
     }
 
-    const compFbo = this.renderSceneToFbo(project, timeMs, sceneW, sceneH, stats, missingSet, 0);
+    const compFbo = this.renderSceneToFbo(project, timeMs, renderW, renderH, stats, missingSet, 0);
 
     // Present composition FBO to default canvas framebuffer
     const gl = this.gl;
@@ -755,7 +815,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    if (this.checkerboard) {
+    if (this.checkerboard && !options?.suppressCheckerboard) {
       gl.disable(gl.BLEND);
       this.quad.drawCheckerboard(this.canvas.width, this.canvas.height, 20);
       stats.drawCalls += 1;
@@ -1200,6 +1260,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       applyNativeGlBlend(gl, 'normal');
       this.renderShapeCenteredOutline(
         layer,
+        project,
         baked.transform,
         t,
         centeredShapeBorder,
@@ -1321,6 +1382,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
   private renderShapeCenteredOutline(
     layer: AmLayer,
+    project: AmProject,
     transform: AmEvaluatedTransform,
     t: number,
     border: EvaluatedEdgeDecoration,
@@ -1330,6 +1392,12 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     const durationSec = Math.max(0.001, (layer.endTime - layer.startTime) / 1000);
     const contours = this.resolveShapeContours(layer, t, durationSec);
     if (!contours || contours.length === 0) return;
+
+    const logicalW = Math.max(1, Math.round(project.scene.width));
+    const logicalH = Math.max(1, Math.round(project.scene.height));
+    const renderScale = Math.max(targetFbo.width / logicalW, targetFbo.height / logicalH);
+    const layerScale = Math.max(Math.abs(transform.scale.x), Math.abs(transform.scale.y));
+    const resScale = Math.min(4, Math.max(1, layerScale * renderScale));
 
     const centeredBorder: CenteredBorderOptions = {
       color: border.color,
@@ -1343,6 +1411,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         fillType: 'none',
         centeredBorder,
         opacity: 1,
+        resolutionScale: resScale,
         maxTextureSize: this.maxTextureSize,
       },
       this.gl,
@@ -1354,8 +1423,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       tex.texture,
       tex.bounds,
       mat,
-      targetFbo.width,
-      targetFbo.height,
+      logicalW,
+      logicalH,
       1.0,
       'stretch',
       tex.pixelWidth / Math.max(1, tex.pixelHeight),
@@ -1382,6 +1451,10 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     const t = layerFractionalTime(layer, timeMs);
     const durationSec = Math.max(0.001, (layer.endTime - layer.startTime) / 1000);
     const matrix: Matrix3x3 = transformToMatrix(transform);
+    const logicalW = Math.max(1, Math.round(project.scene.width));
+    const logicalH = Math.max(1, Math.round(project.scene.height));
+    const renderScale = Math.max(targetFbo.width / logicalW, targetFbo.height / logicalH);
+    const layerScale = Math.max(Math.abs(transform.scale.x), Math.abs(transform.scale.y));
 
     // 1. Nested <embedScene> precompose
     if (layer.tag === 'embedScene' && layer.nestedScene) {
@@ -1390,13 +1463,18 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       const retimed = retimeNestedScene(layer, timeMs, hostFphs);
       if (!retimed.visible) return;
 
+      const nestedLogicalW = Math.max(1, Math.round(layer.nestedScene.scene.width));
+      const nestedLogicalH = Math.max(1, Math.round(layer.nestedScene.scene.height));
+      const isDynamicRes = layer.nestedScene.scene.precompose !== 'fixedResolution';
+      const zoomFactor = isDynamicRes ? Math.max(1, layerScale) : 1;
+      const nestedPixelScale = Math.min(4, Math.max(1, renderScale * zoomFactor));
       const nestedW = Math.max(
         1,
-        Math.min(this.maxTextureSize, Math.round(layer.nestedScene.scene.width)),
+        Math.min(this.maxTextureSize, Math.round(nestedLogicalW * nestedPixelScale)),
       );
       const nestedH = Math.max(
         1,
-        Math.min(this.maxTextureSize, Math.round(layer.nestedScene.scene.height)),
+        Math.min(this.maxTextureSize, Math.round(nestedLogicalH * nestedPixelScale)),
       );
       const nestedFbo = this.renderSceneToFbo(
         layer.nestedScene,
@@ -1411,10 +1489,10 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
       gl.viewport(0, 0, targetFbo.width, targetFbo.height);
       const bounds: Rect = {
-        left: -nestedW / 2,
-        top: -nestedH / 2,
-        right: nestedW / 2,
-        bottom: nestedH / 2,
+        left: -nestedLogicalW / 2,
+        top: -nestedLogicalH / 2,
+        right: nestedLogicalW / 2,
+        bottom: nestedLogicalH / 2,
       };
       const tint = layer.fillType === 'color' ? fillColor : undefined;
       // FBO textures have scene-top at v=1 -> flipY=true maps v=1 to bounds.top
@@ -1422,8 +1500,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         nestedFbo.texture,
         bounds,
         matrix,
-        targetFbo.width,
-        targetFbo.height,
+        logicalW,
+        logicalH,
         opacity,
         'stretch',
         nestedW / nestedH,
@@ -1457,10 +1535,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           : undefined;
       const strokeWidth = layer.stroke ? evaluateKeyable(layer.stroke.size, t) : undefined;
 
-      const resScale = Math.min(
-        3,
-        Math.max(1, Math.max(Math.abs(transform.scale.x), Math.abs(transform.scale.y))),
-      );
+      const resScale = Math.min(4, Math.max(1, layerScale * renderScale));
 
       const isStaticText =
         !textTransform &&
@@ -1497,8 +1572,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         tex.texture,
         tex.bounds,
         matrix,
-        targetFbo.width,
-        targetFbo.height,
+        logicalW,
+        logicalH,
         opacity,
         'stretch',
         tex.pixelWidth / Math.max(1, tex.pixelHeight),
@@ -1546,6 +1621,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           }
         : undefined;
 
+      const drawingScale = Math.min(4, Math.max(1, layerScale * renderScale));
       const tex = this.shapeRasterizer.rasterizeDrawingToTexture(
         layer.drawingStrokes,
         progressStart,
@@ -1554,6 +1630,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         gl,
         undefined,
         taper,
+        drawingScale,
       );
       if (!tex) return;
 
@@ -1561,8 +1638,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         tex.texture,
         tex.bounds,
         matrix,
-        targetFbo.width,
-        targetFbo.height,
+        logicalW,
+        logicalH,
         opacity,
         'stretch',
         tex.pixelWidth / Math.max(1, tex.pixelHeight),
@@ -1595,8 +1672,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           mediaTex.texture,
           bounds,
           matrix,
-          targetFbo.width,
-          targetFbo.height,
+          logicalW,
+          logicalH,
           opacity,
           cropMode,
           texAspect,
@@ -1615,11 +1692,13 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           : computeLayerBoundsFromShapeProps(layer, t);
 
       if (contours && contours.length > 0) {
+        const maskResScale = Math.min(4, Math.max(1, layerScale * renderScale));
         const maskTex = this.shapeRasterizer.rasterizeToTexture(
           {
             contours,
             maskOnly: true,
             opacity: 1,
+            resolutionScale: maskResScale,
             maxTextureSize: this.maxTextureSize,
           },
           gl,
@@ -1632,8 +1711,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
             maskTex.texture,
             maskTex.bounds,
             matrix,
-            clipFbo.width,
-            clipFbo.height,
+            logicalW,
+            logicalH,
             1.0,
             'stretch',
             maskTex.pixelWidth / Math.max(1, maskTex.pixelHeight),
@@ -1645,8 +1724,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
             mediaTex.texture,
             bounds,
             matrix,
-            clipFbo.width,
-            clipFbo.height,
+            logicalW,
+            logicalH,
             1.0,
             cropMode,
             texAspect,
@@ -1668,8 +1747,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         mediaTex.texture,
         bounds,
         matrix,
-        targetFbo.width,
-        targetFbo.height,
+        logicalW,
+        logicalH,
         opacity,
         cropMode,
         texAspect,
@@ -1718,18 +1797,15 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         layer.fillGradient,
         bounds,
         matrix,
-        targetFbo.width,
-        targetFbo.height,
+        logicalW,
+        logicalH,
         opacity,
       );
       stats.drawCalls += 1;
       return;
     }
 
-    const resScale = Math.min(
-      2,
-      Math.max(1, Math.max(Math.abs(transform.scale.x), Math.abs(transform.scale.y))),
-    );
+    const resScale = Math.min(4, Math.max(1, layerScale * renderScale));
     const isStaticShape =
       !progressFx &&
       !strokeColorFx &&
@@ -1774,8 +1850,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       tex.texture,
       tex.bounds,
       matrix,
-      targetFbo.width,
-      targetFbo.height,
+      logicalW,
+      logicalH,
       opacity,
       'stretch',
       tex.pixelWidth / Math.max(1, tex.pixelHeight),

@@ -1142,6 +1142,7 @@ export function rasterizeDrawingLayer(
   progressEnd: number,
   strokeColorOverride?: SolidColor,
   taper?: DrawingTaperOptions,
+  resolutionScale = 1,
 ): RasterizedCanvasResult | null {
   if (typeof document === 'undefined') return null;
   const sFrac = clamp(progressStart, 0, 1);
@@ -1177,7 +1178,11 @@ export function rasterizeDrawingLayer(
   const height = Math.max(1, bounds.bottom - bounds.top);
 
   const maxDim = 4096;
-  const scale = Math.min(1, maxDim / Math.max(width, height));
+  const requestedScale =
+    Number.isFinite(resolutionScale) && resolutionScale > 1
+      ? Math.min(4, resolutionScale)
+      : 1;
+  const scale = Math.min(requestedScale, maxDim / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(width * scale));
   canvas.height = Math.max(1, Math.ceil(height * scale));
@@ -1503,15 +1508,23 @@ export class ShapeRasterizer {
     if (!tex) {
       throw new Error('Failed to allocate WebGLTexture in ShapeRasterizer.');
     }
+    const canMipmap = typeof gl.generateMipmap === 'function';
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(
+      gl.TEXTURE_2D,
+      gl.TEXTURE_MIN_FILTER,
+      canMipmap ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
+    );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    if (canMipmap) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
     return tex;
   }
@@ -1574,6 +1587,7 @@ export class ShapeRasterizer {
     glOverride?: WebGL2RenderingContext,
     cacheKey?: string,
     taper?: DrawingTaperOptions,
+    resolutionScale = 1,
   ): RasterizedTextureResult | null {
     const gl = glOverride ?? this.gl;
     if (!gl) return null;
@@ -1594,6 +1608,7 @@ export class ShapeRasterizer {
       progressEnd,
       strokeColorOverride,
       taper,
+      resolutionScale,
     );
     if (!rendered) return null;
 
