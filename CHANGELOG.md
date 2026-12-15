@@ -1,0 +1,106 @@
+# Changelog
+
+Seluruh perubahan penting pada **Overshoot** (Web Motion) dicatat di dokumen ini.
+Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan diurutkan dari pembaruan terbaru ke awal proyek berdasarkan riwayat commit & pull request repository.
+
+---
+
+## [Unreleased]
+
+### Documentation
+- Menambahkan [CHANGELOG.md](CHANGELOG.md) untuk mencatat kronologi lengkap fitur, perbaikan bug, peningkatan render engine, dan kontribusi sejak awal proyek.
+- Memperbarui [README.md](README.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PLAN.md](docs/PLAN.md), [apps/web/PRODUCT.md](apps/web/PRODUCT.md), dan [workers/link-proxy/README.md](workers/link-proxy/README.md) agar selaras dengan kondisi arsitektur dan fitur terkini.
+- Menambahkan 4 panduan rinci baru:
+  - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — panduan kreator end-to-end (Home Screen, workspace AE, splitter, Open vs Import, Link/QR/Proxy, editing, relink, export, dan shortcut keyboard).
+  - [docs/RENDER_ENGINE.md](docs/RENDER_ENGINE.md) — referensi teknis WebGL 2, ruang koordinat, `layerBounds`, Overdraw FBO pipeline, transpilasi GLSL ES 1.00 → ES 3.00, blend modes, dan pembersihan resource.
+  - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — panduan local dev, deploy Cloudflare Worker + hardening `ALLOWED_ORIGINS`, CI/CD GitHub Pages (`VITE_LINK_PROXY_URL`), dan troubleshooting.
+  - [CONTRIBUTING.md](CONTRIBUTING.md) — aturan branch, perintah build/typecheck/test, cakupan 12 suite / 163 unit test, dan konvensi kode. (`e02fc2b`)
+
+---
+
+## [2026-12-15] — AE Workspace, Link/QR Import, Project Isolation, Overdraw FBO & Export Aspect-Ratio Fix
+
+### Added
+- **After Effects–Inspired Workspace & Home Screen** (`327f175`, merged in `6426b67`)
+  - Membangun ulang antarmuka editor dengan tata letak docked multi-panel ala Adobe After Effects (`Project` / `Effect Controls`, `Composition` viewport, `Info` / `Preview` / `Properties` / `Effects & Presets`, dan `Timeline` full-width) mengikuti spesifikasi visual [apps/web/DESIGN.md](apps/web/DESIGN.md).
+  - Menambahkan **Home Screen** khusus dengan daftar Recent Projects dari IndexedDB, preset komposisi cepat (`9:16`, `16:9`, `1:1`), tombol Open File, Open Link / QR, Local Sample, dan pengelola Custom Font.
+  - Menambahkan **Workspace Presets** (`Standard`, `Effects`, `Compact`) dan **resizable panel splitters** yang bisa digeser secara vertikal maupun horizontal (mendukung double-click reset dan persistensi ke `localStorage`).
+- **Open via Alight Motion Share Link, QR Code & `.amproj` Auto-Relink** (`28dddc7`, merged in `9501b41`)
+  - Mendukung pembukaan proyek langsung dari share link Alight Motion (`alightcreative.com/am/share/u/<uid>/p/<pid>`, `alight.link/...`), tautan HTTPS langsung (`.xml`, `.amproj`, `.absproj`, `.zip`), dan pemindaian gambar **QR Code** (upload file atau paste clipboard melalui `jsqr`).
+  - Menambahkan ekstraksi arsip `.amproj`/`.zip` via `fflate`, dialog pemilihan scene untuk paket multi-scene, serta **auto-relink** otomatis untuk seluruh media (gambar, video, audio) yang terpaket di dalamnya.
+  - Menambahkan dev proxy bawaan di `apps/web/vite.config.ts` (`/__local/link-preview`, `/__local/link-download`, `/__local/status`) dan **Cloudflare Worker CORS Link Proxy** (`workers/link-proxy/worker.js`) lengkap dengan proteksi SSRF, batas redirect (`6`), batas ukuran response (`128 KiB` share HTML / `256 MiB` download), dan whitelist `ALLOWED_ORIGINS`.
+- **Workspace Project Import & Strict Project Isolation** (`8e71c65`, merged in `bb03346`)
+  - Mengisolasi state media, tekstur WebGL 2, elemen `<video>`, object URL, dan buffer Web Audio (`MediaManager.clear()`, `AmAudioEngine.clear()`) saat membuka proyek baru sehingga tidak pernah terjadi kebocoran aset antar proyek.
+  - Menambahkan aksi eksplisit **File → Import Project File into Workspace…**, **File → Import Project from Link / QR…**, dan tombol **Library → + Import** untuk menggabungkan proyek lain ke workspace aktif sebagai `<embedScene>` pre-comp bebas bentrok ID (melalui `importProjectAsEmbedScene()`), lengkap dengan tombol `+` di Project bin untuk menyisipkan footage lintas-proyek.
+
+### Fixed
+- **Aspect Ratio Export 1:1 / 16:9 Ter-stretch Jadi 9:16** (`a51416d`, merged in `27983c0`)
+  - Memperbaiki `resolveProjectBaseDimensions()` di `apps/web/src/export/mp4Exporter.ts` agar mengabaikan metadata XML `exportWidth`/`exportHeight` yang basi bila rasio aspeknya berbeda dari dimensi kanvas scene aktif (`width × height`), berlaku untuk MP4 export maupun PNG Snapshot.
+  - Memperbaiki `updateSceneSettings()` di `packages/am-core/src/editor/projectMutations.ts` agar selalu menyinkronkan `exportWidth` dan `exportHeight` saat pengguna mengubah resolusi komposisi.
+  - Menambahkan regression unit test di `apps/web/src/export/mp4Exporter.test.ts` dan `packages/am-core/src/editor/projectMutations.test.ts`.
+- **RGB Split Layer Bounds & Overdraw FBO Pipeline untuk `Tiles` + `Wave Warp`** (`3fadb0b`, merged in `bb03346`)
+  - Memperbaiki `computeLayerBounds()` di `packages/am-render/src/renderer.ts` sehingga layer `shape` / `nullobj` / `embedScene` memakai fallback bounds eksplisit `200×200` (identik dengan Alight Motion) alih-alih melebar ke ukuran seluruh komposisi; menghilangkan bar tepi cyan/kuning berlebih pada efek `RGB Split` (`rgbSplit`).
+  - Mengimplementasikan **Overdraw FBO Pipeline** sesuai spesifikasi Alight Motion (`overdraw="true"`, `max-overdraw`, margin piksel integer simetris, `acTransform`, `acVtoRSpace`, `getTexSize`, dan `contentUv` crop) sehingga stack efek seperti `Copy Background` → `Tiles` → `Wave Warp` merender mulus tanpa kebocoran tepi (*tile edge leaks*).
+
+### CI / Infrastructure
+- Meneruskan GitHub Repository Variable `VITE_LINK_PROXY_URL` ke workflow `.github/workflows/pages.yml` sehingga build produksi di GitHub Pages otomatis terhubung ke Cloudflare Worker Link Proxy tanpa konfigurasi manual di browser (`134f5c6`, merged in `fe22027`).
+
+---
+
+## [2026-12-12] (Part 2) — High-Res MP4 Export, TikTok Quality Bypass, Keyframe Lanes & GitHub Pages
+
+### Added
+- **Upgrade Kualitas Export MP4 Native High-Res** (`34eaed0`, PR #2 oleh `@1levia`, merged in `a5e108d`)
+  - Merender komposisi WebGL 2 secara native pada resolusi target export hingga **2K (1440p)** dan **4K (2160p)** sambil menjaga ruang koordinat logis untuk transform, shader, dan efek.
+  - Menskalakan tekstur teks, shape, centered border, clipping mask, drawing, dan `dynamicResolution` embedScene FBO mengikuti faktor skala export.
+  - Menambahkan sinkronisasi seek video offline yang deterministik (`renderer.prepareFrame()` / `MediaManager.seekVideoAndWait()`).
+  - Mengaktifkan trilinear mipmap (`LINEAR_MIPMAP_LINEAR`) untuk media statis, teks, dan shape, serta menyembunyikan checkerboard transparansi saat export MP4, WebM, dan PNG.
+  - Menambahkan konfigurasi H.264 Level 5.2 (>1080p), GOP 2 detik, `latencyMode: 'quality'`, mode bitrate **VBR/CBR**, pilihan encoder **Hardware/Software**, dan preset bitrate tinggi hingga **50 Mbps + custom**.
+- **TikTok Quality Compression Bypass pada Export MP4** (`2410a94`, PR #1 oleh `@1levia`, merged in `6d522fd`)
+  - Menambahkan opsi post-processing bypass kompresi TikTok pada hasil mux MP4 beserta cakupan unit test (`apps/web/src/export/mp4QualityBypass.test.ts`).
+- **Timeline Keyframe Lanes** (`a06d2f2`)
+  - Menambahkan tampilan jalur keyframe (*keyframe lanes*) langsung di bawah layer pada timeline editor untuk inspeksi dan penyuntingan timing properti secara cepat.
+- **GitHub Pages Auto-Deploy & Bundled Effect Catalog** (`cc25f5b`, `3970e2b`, `03d78cd`)
+  - Mengemas katalog 315 efek langsung ke dalam bundle produksi aplikasi web (menghapus ketergantungan tombol load katalog manual di toolbar).
+  - Menambahkan workflow GitHub Actions `.github/workflows/pages.yml` untuk deploy otomatis dari `master` ke GitHub Pages.
+
+### Fixed
+- **Durasi Penuh Audio saat Import & Relink Lagu** (`c72bf65`)
+  - Menjaga durasi asli track audio penuh saat mengimpor atau melakukan relink file musik agar tidak terpotong ke durasi default.
+
+### Documentation
+- Menambahkan panduan awal proyek berbahasa Inggris beserta tangkapan layar editor (`docs/editor-preview.png`), panduan berbahasa Indonesia, dan kredit kontributor `@1levia` (`3926718`, `e86f734`, `0d0e559`).
+
+---
+
+## [2026-12-12] (Part 1) — `v0.1.0` Foundation: Reverse Engineering, Core Engine, WebGL 2 Runtime & Interactive Editor
+
+### Added
+- **Scaffolding Monorepo & Fase 0 Reverse Engineering** (`8231d6c`, `ed048a9`, `f517de1`)
+  - Menyiapkan struktur monorepo npm workspaces (`packages/am-core`, `packages/am-render`, `apps/web`).
+  - Menyelesaikan riset reverse engineering runtime Alight Motion Android (`re/notes/00-ledger.md`, Q1–Q11) mencakup skema XML, interpolasi keyframe & easing, arsitektur efek GLSL/JS, blending, kamera 2.5D, masking, dan animasi teks.
+- **Fase 1–5: Core Engine (`@web-motion/am-core`) & WebGL 2 Render Runtime (`@web-motion/am-render`)** (`66a3090`)
+  - Parser & serializer XML lossless untuk semua tipe layer (`shape`, `text`, `image`, `video`, `audio`, `nullobj`, `camera`, `embedScene`, `bookmark`).
+  - Evaluator keyframe presisi tinggi (sorting, clamping, cubic-bezier overshoot, elastic/bounce, `hz`/`rpm`, parenting, kamera 2.5D, repeat expansion, retime/Posterize Time).
+  - Kompositor WebGL 2 dengan FBO pool, transpiler GLSL ES 1.00 → ES 3.00 untuk seluruh **315 efek**, **24 shader blend modes** + 5 native blend modes, sandbox JS untuk script efek & **20 live shapes**, rasterizer teks/shape/stroke, dan player studio dasar.
+- **Fase 6: Full Interactive Web Motion Editor** (`c629e15`)
+  - Menambahkan viewport gizmo interaktif (drag move/scale/rotate), timeline interaktif (split, trim, duplicate, reorder, beat bookmarks), visual Curve Editor (cubic-bezier), 315-FX Effect Stack editor, serta Undo/Redo history berbasis mutasi immutable.
+- **Fase 7: WebCodecs MP4 Export, Editor Pro & IndexedDB Library** (`2f42a2f`)
+  - Menambahkan offline **MP4 Exporter** (WebCodecs H.264 + AAC + `mp4-muxer`), WebM recording, PNG Snapshot, dan XML export.
+  - Menambahkan fitur **Editor Pro**: drill-down breadcrumb `<embedScene>`, copy/paste efek & kurva, import layer media, ekstraksi waveform audio, dan Web Audio playback engine.
+  - Menambahkan persistensi **IndexedDB Project Library** beserta dukungan upload & cache **Custom Fonts** (`.ttf`, `.otf`, `.woff`, `.woff2`).
+
+### Fixed
+- **WebGL 2 Uniform Flattening & Guard Fungsi GLSL** (`745bfa0`)
+  - Mem-flatten field sampler di dalam struct `AC_ImageInfo` menjadi uniform top-level WebGL 2 serta menambahkan proteksi nilai negatif/edge-case pada `pow()` dan `smoothstep()` sehingga efek seperti `Exposure/Gamma`, `Offset`, dan `Luma Key` berjalan konsisten di Chrome/ANGLE.
+- **Perbaikan Penyebab Kanvas Hitam (Black Canvas)** (`acaa0fc`)
+  - Memperbaiki reset kanvas React saat re-render, kebersihan state tekstur & konteks WebGL 2, redraw setelah seek video, serta perhitungan velocity `Motion Blur`.
+
+---
+
+## Cara Memperbarui Log Ini
+
+Saat membuka Pull Request atau merge branch baru ke `master`:
+1. Tambahkan ringkasan perubahan di bawah bagian `## [Unreleased]` sesuai kategori (`Added`, `Changed`, `Fixed`, `Security`, `CI / Infrastructure`, atau `Documentation`).
+2. Sertakan konteks teknis singkat (modul/file terdampak atau perilaku yang berubah) agar riwayat tetap mudah ditelusuri oleh kontributor lain.
+3. Saat merilis milestone/tanggal baru, pindahkan entri dari `[Unreleased]` ke bagian bertanggal baru di bawahnya.

@@ -68,4 +68,5 @@ Sebelum membuka PR atau merge ke `master`, pastikan `npm run build`, `npm run ty
 - **Immutability di `am-core`**: setiap mutasi proyek di `projectMutations.ts` wajib mengembalikan objek baru agar stack Undo/Redo tetap deterministik.
 - **Kesetiaan terhadap Alight Motion (`am-render`)**: saat memperbaiki bug efek, blend mode, atau transform, verifikasi perilaku referensi terhadap catatan teknis di `docs/RENDER_ENGINE.md` dan `re/notes/`.
 - **UI & Branding (`apps/web`)**: antarmuka memakai bahasa Inggris dengan merek **Overshoot** dan mengikuti panduan visual After Effects di `apps/web/DESIGN.md` & `apps/web/PRODUCT.md`.
+- **Catat perubahan penting**: setiap fitur baru, perbaikan bug besar, atau perubahan arsitektur sebaiknya ditambahkan ringkasannya pada bagian `[Unreleased]` di [CHANGELOG.md](CHANGELOG.md).
 - **Komitmen kebersihan aset**: jangan pernah men-commit file APK, hasil ekstraksi mentah, atau media berhak cipta ke repository (pastikan tetap di luar folder ter-track / tercakup `.gitignore`).
