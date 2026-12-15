@@ -2,13 +2,17 @@ import type { IFboPool, IFboTarget } from '../internal.js';
 
 const DEFAULT_MAX_TEXTURE_SIZE = 4096;
 const MAX_IDLE_PER_BUCKET = 12;
+// Idle targets not reused within this many frames are freed (sizes that change every frame never come back).
+const MAX_IDLE_FRAMES = 2;
 
 export class FboPool implements IFboPool {
   private readonly gl: WebGL2RenderingContext;
   private readonly maxTextureSize: number;
   private readonly freeBuckets = new Map<string, IFboTarget[]>();
   private readonly allTargets = new Set<IFboTarget>();
-  private readonly idleTargets = new Set<IFboTarget>();
+  /** Idle target -> frame number it was released on. */
+  private readonly idleTargets = new Map<IFboTarget, number>();
+  private frame = 0;
   private disposed = false;
 
   constructor(gl: WebGL2RenderingContext, maxTextureSize?: number) {
@@ -60,7 +64,29 @@ export class FboPool implements IFboPool {
     }
 
     bucket.push(target);
-    this.idleTargets.add(target);
+    this.idleTargets.set(target, this.frame);
+  }
+
+  /**
+   * Call once per rendered frame. Frees idle targets that were not reused recently, so FBO
+   * sizes that change every frame (animated pre-comp scale, overdraw margins) don't pile up
+   * GPU memory forever.
+   */
+  endFrame(): void {
+    this.frame += 1;
+    for (const [target, releasedOn] of this.idleTargets) {
+      if (this.frame - releasedOn <= MAX_IDLE_FRAMES) continue;
+      const key = `${target.width}x${target.height}`;
+      const bucket = this.freeBuckets.get(key);
+      if (bucket) {
+        const idx = bucket.indexOf(target);
+        if (idx >= 0) bucket.splice(idx, 1);
+        if (bucket.length === 0) this.freeBuckets.delete(key);
+      }
+      this.idleTargets.delete(target);
+      this.allTargets.delete(target);
+      this.destroyTarget(target);
+    }
   }
 
   clearUnused(): void {

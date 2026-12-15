@@ -8,6 +8,7 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Fixed
+- Kebocoran memori GPU saat preview: `FboPool` menyimpan buffer idle untuk setiap ukuran FBO selamanya, sehingga pre-comp yang skalanya beranimasi (atau margin overdraw yang berubah) membuat buffer baru tiap frame tanpa pernah dibebaskan (≈4,5 GB setelah 3 detik animasi pada proyek uji). Buffer idle yang tidak dipakai ulang dalam 2 frame kini dibebaskan (`FboPool.endFrame()` dipanggil di akhir `renderFrame`), dan cache tekstur shape/teks kini juga dibatasi total byte (256 MB / 128 MB), bukan hanya jumlah entri. Proyek uji yang sama kini tertahan di ≈160 MB.
 - Playback video di editor tidak lagi patah-patah: saat Play, elemen `<video>` kini diputar sungguhan (mengikuti Speed timeline × speed layer) dan hanya di-seek bila meleset > 0,25 detik, alih-alih di-seek setiap frame. Video di-pause otomatis saat Pause atau saat layernya tidak aktif; scrub dan export MP4 tetap seek tepat per frame (`MediaManager.setPlayback/beginFrame/endFrame`, `WebGL2SceneRenderer.syncAudio/prepareFrame`).
 
 ### Documentation

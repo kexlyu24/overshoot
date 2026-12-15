@@ -5,6 +5,7 @@ import {
   computeWaveformPeaks,
 } from '../audio/audioEngine.js';
 import {
+  ShapeRasterizer,
   buildBuiltinShapeContours,
   computeContoursBounds,
   trimContoursByProgress,
@@ -222,6 +223,29 @@ describe('buildBuiltinShapeContours & computeContoursBounds', () => {
 
   it('returns null for unknown shape types', () => {
     expect(buildBuiltinShapeContours('.nonexistent_shape', {})).toBeNull();
+  });
+});
+
+describe('ShapeRasterizer texture cache', () => {
+  it('evicts by total bytes, not only by entry count', () => {
+    const deleted: unknown[] = [];
+    const fakeGl = { deleteTexture: (t: unknown) => deleted.push(t) } as unknown as WebGL2RenderingContext;
+    const rasterizer = new ShapeRasterizer({ maxCacheEntries: 64 });
+    // 4096x4096 RGBA = 64 MB per entry (a full-screen shape at 4x resolution scale)
+    vi.spyOn(rasterizer, 'rasterizeToCanvas').mockReturnValue({
+      canvas: { width: 4096, height: 4096 } as HTMLCanvasElement,
+      bounds: { left: 0, top: 0, right: 1080, bottom: 1920 },
+    });
+    let texId = 0;
+    vi.spyOn(rasterizer, 'uploadCanvasToTexture').mockImplementation(() => ({ id: ++texId }) as WebGLTexture);
+
+    // Animated scale: every resolution step is a new cache key
+    for (let step = 10; step < 20; step++) {
+      rasterizer.rasterizeToTexture({ contours: [], cacheKey: `shp:1:color:${step}` }, fakeGl);
+    }
+    // 10 x 64 MB inserted, 256 MB budget -> only 4 stay cached
+    expect(texId).toBe(10);
+    expect(deleted).toHaveLength(6);
   });
 });
 

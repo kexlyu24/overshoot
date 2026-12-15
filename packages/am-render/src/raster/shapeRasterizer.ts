@@ -1346,6 +1346,8 @@ interface CachedShapeTexture {
   pixelHeight: number;
 }
 
+const MAX_SHAPE_CACHE_BYTES = 256 * 1024 * 1024;
+
 export class ShapeRasterizer {
   private gl: WebGL2RenderingContext | null;
   private maxCacheEntries: number;
@@ -1353,6 +1355,7 @@ export class ShapeRasterizer {
   private scratchCanvas: HTMLCanvasElement | null = null;
   private scratchTexture: WebGLTexture | null = null;
   private cache = new Map<string, CachedShapeTexture>();
+  private cacheBytes = 0;
 
   constructor(
     glOrOptions?:
@@ -1643,12 +1646,18 @@ export class ShapeRasterizer {
     entry: CachedShapeTexture,
   ): void {
     this.cache.set(key, entry);
-    while (this.cache.size > this.maxCacheEntries) {
+    this.cacheBytes += entry.pixelWidth * entry.pixelHeight * 4;
+    // Keys include the resolution scale, so an animated scale adds a new entry per step: bound by bytes too.
+    while (
+      this.cache.size > 1 &&
+      (this.cache.size > this.maxCacheEntries || this.cacheBytes > MAX_SHAPE_CACHE_BYTES)
+    ) {
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey === undefined) break;
       const oldest = this.cache.get(oldestKey);
       this.cache.delete(oldestKey);
       if (oldest) {
+        this.cacheBytes -= oldest.pixelWidth * oldest.pixelHeight * 4;
         gl.deleteTexture(oldest.texture);
       }
     }
@@ -1662,6 +1671,7 @@ export class ShapeRasterizer {
       }
     }
     this.cache.clear();
+    this.cacheBytes = 0;
   }
 
   dispose(glOverride?: WebGL2RenderingContext): void {

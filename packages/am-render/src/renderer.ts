@@ -1028,6 +1028,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     stats.drawCalls += 1;
 
     this.fboPool.release(sceneResult.fbo);
+    this.fboPool.endFrame();
 
     stats.missingEffects = Array.from(missingSet);
     const endPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
