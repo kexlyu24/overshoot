@@ -1610,11 +1610,22 @@ export function updateSceneSettings(
   if (patch.title !== undefined) {
     nextScene.title = patch.title;
   }
+  let dimensionsChanged = false;
   if (patch.width !== undefined && Number.isFinite(patch.width) && patch.width > 0) {
     nextScene.width = Math.round(patch.width);
+    dimensionsChanged = true;
   }
   if (patch.height !== undefined && Number.isFinite(patch.height) && patch.height > 0) {
     nextScene.height = Math.round(patch.height);
+    dimensionsChanged = true;
+  }
+  if (dimensionsChanged) {
+    if (nextScene.exportWidth !== undefined) {
+      nextScene.exportWidth = nextScene.width;
+    }
+    if (nextScene.exportHeight !== undefined) {
+      nextScene.exportHeight = nextScene.height;
+    }
   }
   if (patch.fps !== undefined && Number.isFinite(patch.fps) && patch.fps > 0) {
     nextScene.fps = patch.fps;

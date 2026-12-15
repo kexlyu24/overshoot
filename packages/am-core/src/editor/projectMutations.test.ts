@@ -954,6 +954,17 @@ describe('Effect stack, scene settings, and bookmark mutations', () => {
     expect(proj.scene.bgcolor).toBe('#ff102030');
     expect(proj.scene.bgcolorRgba).toEqual(parseAmColor('#ff102030'));
 
+    // Resizing a project with explicit exportWidth/exportHeight keeps export dimensions synced
+    const withExportDims: AmProject = {
+      ...proj,
+      scene: { ...proj.scene, exportWidth: 1080, exportHeight: 1920 },
+    };
+    const resizedSquare = updateSceneSettings(withExportDims, { width: 1080, height: 1080 });
+    expect(resizedSquare.scene.width).toBe(1080);
+    expect(resizedSquare.scene.height).toBe(1080);
+    expect(resizedSquare.scene.exportWidth).toBe(1080);
+    expect(resizedSquare.scene.exportHeight).toBe(1080);
+
     // Bookmarks stay sorted ascending and toggle within tolerance
     proj = toggleBookmark(proj, 2500);
     proj = toggleBookmark(proj, 500);
