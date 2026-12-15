@@ -56,6 +56,7 @@ Open the local URL printed by Vite (default `http://localhost:5173`).
 | [Link Proxy README (`workers/link-proxy/README.md`)](workers/link-proxy/README.md) | Operators | Referensi endpoint, keamanan SSRF/redirect/limit, dan CLI Wrangler untuk Cloudflare Worker |
 | [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md) | Contributors | Alur branch, perintah build/test, struktur test suite (163 tests), dan aturan kontribusi |
 | [Changelog (`CHANGELOG.md`)](CHANGELOG.md) | Everyone | Riwayat perubahan proyek secara kronologis (fitur baru, perbaikan bug, upgrade render/export, dan kontribusi) |
+| [Project Handoff (`HANDOFF.md`)](HANDOFF.md) | Engineers & AI Agents | Dokumen serah terima lengkap: snapshot status, peta file kritis, invarian teknis/gotchas, status produksi, dan prioritas lanjut |
 | [Product & Design Specs (`apps/web/PRODUCT.md` · `apps/web/DESIGN.md`)](apps/web/PRODUCT.md) | UI/UX Designers | Spesifikasi produk, tipografi, token desain After Effects, dan standar antarmuka |
 | [Reverse Engineering Notes (`re/notes/00-ledger.md`)](re/notes/00-ledger.md) | Engine Researchers | Catatan bukti reverse engineering runtime Alight Motion Android (Q1–Q11) |
 

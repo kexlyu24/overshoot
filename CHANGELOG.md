@@ -8,6 +8,7 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Documentation
+- Menambahkan [HANDOFF.md](HANDOFF.md) sebagai dokumen serah terima teknis lengkap bagi developer maupun AI agent (snapshot status, peta file kritis, invarian/gotchas, infrastruktur produksi, dan backlog Fase 9).
 - Menambahkan [CHANGELOG.md](CHANGELOG.md) untuk mencatat kronologi lengkap fitur, perbaikan bug, peningkatan render engine, dan kontribusi sejak awal proyek.
 - Memperbarui [README.md](README.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PLAN.md](docs/PLAN.md), [apps/web/PRODUCT.md](apps/web/PRODUCT.md), dan [workers/link-proxy/README.md](workers/link-proxy/README.md) agar selaras dengan kondisi arsitektur dan fitur terkini.
 - Menambahkan 4 panduan rinci baru:
