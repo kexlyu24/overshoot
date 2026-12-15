@@ -37,6 +37,7 @@ import {
   CursorSelectIcon,
   SlidersIcon,
 } from './AeIcons.js';
+import { ASSET_DRAG_TYPE } from '../import/dropFiles.js';
 import '../editor-stage-timeline.css';
 
 export type ViewportZoom = 'fit' | 0.5 | 1;
@@ -53,7 +54,10 @@ export interface ViewportStageProps {
   isRecording: boolean;
   onToggleCheckerboard: () => void;
   onOpenXmlFile: (file: File) => void;
-  onDropMediaFiles: (files: File[]) => void;
+  /** Files dropped on the composition (projects, media to import or relink). */
+  onDropFiles: (files: File[]) => void;
+  /** A Project panel asset dropped on the composition. */
+  onDropAsset: (uri: string) => void;
   onLoadLocalSample: () => void;
   selectedLayerId?: string | null;
   selectedLayerState?: LayerRenderState | null;
@@ -282,7 +286,8 @@ export function ViewportStage({
   isRecording,
   onToggleCheckerboard,
   onOpenXmlFile,
-  onDropMediaFiles,
+  onDropFiles,
+  onDropAsset,
   onLoadLocalSample,
   selectedLayerId,
   selectedLayerState,
@@ -776,27 +781,13 @@ export function ViewportStage({
     dragDepthRef.current = 0;
     setIsDragging(false);
 
+    const assetUri = event.dataTransfer.getData(ASSET_DRAG_TYPE);
+    if (assetUri) {
+      onDropAsset(assetUri);
+      return;
+    }
     const files = Array.from(event.dataTransfer.files);
-    if (files.length === 0) return;
-
-    const xmlFiles: File[] = [];
-    const mediaFiles: File[] = [];
-    for (const file of files) {
-      const lower = file.name.toLowerCase();
-      if (lower.endsWith('.xml') || file.type === 'text/xml' || file.type === 'application/xml') {
-        xmlFiles.push(file);
-      } else {
-        mediaFiles.push(file);
-      }
-    }
-
-    const firstXml = xmlFiles[0];
-    if (firstXml) {
-      onOpenXmlFile(firstXml);
-    }
-    if (mediaFiles.length > 0) {
-      onDropMediaFiles(mediaFiles);
-    }
+    if (files.length > 0) onDropFiles(files);
   };
 
   const handleEmptyXmlChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -1458,8 +1449,8 @@ export function ViewportStage({
 
       {isDragging && (
         <div className="wm-drop-overlay" style={showSceneBreadcrumbs ? { top: 76 } : undefined}>
-          <strong>Drop Project XML or Media Files</strong>
-          <span>.xml loads a new scene · images, video &amp; audio auto-match project media</span>
+          <strong>Drop to add to the composition</strong>
+          <span>Images, video &amp; audio become layers at the playhead (missing media is relinked) · .xml / .amproj opens a project</span>
         </div>
       )}
     </section>

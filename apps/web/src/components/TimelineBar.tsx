@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type ChangeEvent,
+  type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
 } from 'react';
@@ -12,6 +13,7 @@ import { frameNumberFromTime, type AmLayer, type AmProject } from '@web-motion/a
 import { keyTimeMs, layerKeyframeTracks, TIME_EPSILON_MS, type LayerKeyframeTracks } from '../timelineKeyframes.js';
 import { TimelineKeyframeLane } from './TimelineKeyframeLane.js';
 import { PanelSplitter } from './PanelSplitter.js';
+import { ASSET_DRAG_TYPE } from '../import/dropFiles.js';
 import type { NewLayerPreset, ProjectEditorActions } from '../editorTypes.js';
 import {
   BookmarkIcon,
@@ -70,6 +72,10 @@ export interface TimelineBarProps {
   ramCachedRanges?: ReadonlyArray<readonly [number, number]>;
   /** Frames cached only on disk, drawn as a blue bar. */
   diskCachedRanges?: ReadonlyArray<readonly [number, number]>;
+  /** Files dropped on the timeline, with the time under the pointer. */
+  onDropFiles?: (files: File[], timeMs: number) => void;
+  /** A Project panel asset dropped on the timeline, with the time under the pointer. */
+  onDropAsset?: (uri: string, timeMs: number) => void;
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2] as const;
@@ -339,6 +345,8 @@ export function TimelineBar({
   waveformRevision,
   ramCachedRanges,
   diskCachedRanges,
+  onDropFiles,
+  onDropAsset,
 }: TimelineBarProps) {
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -485,6 +493,40 @@ export function TimelineBar({
     dragVisual?.snappedMs !== null && dragVisual?.snappedMs !== undefined && totalTime > 0
       ? Math.min(100, Math.max(0, (dragVisual.snappedMs / totalTime) * 100))
       : null;
+
+  const [dropTimeMs, setDropTimeMs] = useState<number | null>(null);
+  const acceptsDrop = (event: DragEvent<HTMLElement>) =>
+    Boolean(project && totalTime > 0) &&
+    (event.dataTransfer.types.includes(ASSET_DRAG_TYPE) || event.dataTransfer.types.includes('Files'));
+  const timeAtClientX = (clientX: number): number => {
+    const rect = rulerTrackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 0;
+    return Math.round(Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * totalTime);
+  };
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!acceptsDrop(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropTimeMs(timeAtClientX(event.clientX));
+  };
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTimeMs(null);
+  };
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    if (!acceptsDrop(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTimeMs(null);
+    const timeMs = timeAtClientX(event.clientX);
+    const assetUri = event.dataTransfer.getData(ASSET_DRAG_TYPE);
+    if (assetUri) {
+      onDropAsset?.(assetUri, timeMs);
+      return;
+    }
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length) onDropFiles?.(files, timeMs);
+  };
 
   const seekFromClientX = (clientX: number, targetEl: HTMLElement | null) => {
     if (!project || totalTime <= 0) return;
@@ -715,9 +757,12 @@ export function TimelineBar({
 
   return (
     <footer
-      className={`wm-timeline ae-panel ${focused ? 'is-focused' : ''}`}
+      className={`wm-timeline ae-panel ${focused ? 'is-focused' : ''} ${dropTimeMs !== null ? 'is-drop-target' : ''}`}
       style={{ '--ae-tl-gutter': `${gutterWidth}px` } as CSSProperties}
       onPointerDown={onFocusPanel}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
       <div className="wm-transport">
         <div className="wm-transport-group">
@@ -1437,6 +1482,11 @@ export function TimelineBar({
               })}
               {snapGuidePct !== null && (
                 <div className="wm-snap-guide" style={{ left: `${snapGuidePct}%` }} />
+              )}
+              {dropTimeMs !== null && totalTime > 0 && (
+                <div className="wm-drop-time-line" style={{ left: `${(dropTimeMs / totalTime) * 100}%` }}>
+                  <span className="wm-drop-time-label wm-mono">{formatTickLabel(dropTimeMs)}</span>
+                </div>
               )}
               <div className="wm-playhead-line" style={{ left: `${playheadPct}%` }}>
                 <div className="wm-playhead-head" />

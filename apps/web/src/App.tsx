@@ -78,6 +78,7 @@ import { CloseIcon } from './components/AeIcons.js';
 import { ViewportStage } from './components/ViewportStage.js';
 import { TimelineBar } from './components/TimelineBar.js';
 import { editTimelineKeyframe } from './timelineKeyframes.js';
+import { ASSET_DRAG_TYPE, sortDroppedFiles, unlinkedMediaNames } from './import/dropFiles.js';
 import { ramPreviewFrameAt } from './preview/ramPreview.js';
 import { sceneFphs, usePreviewCache } from './preview/usePreviewCache.js';
 import { MediaRelinkModal } from './components/MediaRelinkModal.js';
@@ -1344,26 +1345,6 @@ export function App() {
     [handleLinkFile],
   );
 
-  const handleDropMediaFilesOnStage = useCallback(
-    (files: File[]) => {
-      if (!projectRef.current) {
-        showToast('Open an Alight Motion XML project first before dropping media files.');
-        return;
-      }
-      void handleAutoMatchFiles(files).then(({ matched, unmatched }) => {
-        if (matched > 0 && unmatched.length === 0) {
-          showToast(`Auto-linked ${matched} media file(s).`);
-        } else if (matched > 0) {
-          showToast(`Auto-linked ${matched} file(s); ${unmatched.length} unmatched — open Media Relink to bind manually.`);
-        } else {
-          showToast(`No filename match for ${files.length} file(s). Opening Media Relinker…`);
-          setShowMediaModal(true);
-        }
-      }).catch(err => setErrorMessage(err instanceof Error ? err.message : 'Could not link media files.'));
-    },
-    [handleAutoMatchFiles, showToast],
-  );
-
   const navigateScenePath = useCallback(
     (nextPath: string[]) => {
       const root = projectRef.current;
@@ -1489,7 +1470,7 @@ export function App() {
   );
 
   const handleAddMediaFilesAsLayers = useCallback(
-    async (files: File[]) => {
+    async (files: File[], startTimeMs?: number) => {
       const renderer = rendererRef.current;
       const root = projectRef.current;
       if (!renderer || !root || files.length === 0) return;
@@ -1530,7 +1511,7 @@ export function App() {
               width: entry.width || undefined,
               height: entry.height || undefined,
               durationMs: entry.durationMs,
-              startTimeMs: Math.round(currentTimeRef.current),
+              startTimeMs: Math.round(startTimeMs ?? currentTimeRef.current),
               mimeType: file.type || undefined,
             });
             createdId = res.layerId;
@@ -1767,7 +1748,7 @@ export function App() {
   );
 
   const handleAddSharedAssetToTimeline = useCallback(
-    (asset: MediaAssetEntry) => {
+    (asset: MediaAssetEntry, startTimeMs?: number) => {
       const root = projectRef.current;
       if (!root) return;
       const displayName =
@@ -1790,7 +1771,7 @@ export function App() {
           width: asset.width || asset.meta?.width || undefined,
           height: asset.height || asset.meta?.height || undefined,
           durationMs: asset.durationMs ?? asset.meta?.duration,
-          startTimeMs: Math.round(currentTimeRef.current),
+          startTimeMs: Math.round(startTimeMs ?? currentTimeRef.current),
           mimeType: asset.meta?.type,
         });
         createdId = res.layerId;
@@ -1802,6 +1783,42 @@ export function App() {
       }
     },
     [commitActiveSceneEdit, showToast],
+  );
+
+  /** Files dropped anywhere on the editor: open projects, relink missing media, import the rest as layers. */
+  const handleDropFiles = useCallback(
+    (files: File[], startTimeMs?: number) => {
+      const sorted = sortDroppedFiles(files, unlinkedMediaNames(mediaAssets));
+      if (sorted.project) {
+        handleOpenXmlFile(sorted.project);
+        return;
+      }
+      if (!projectRef.current) {
+        showToast('Create or open a composition first, then drop media onto it.');
+        return;
+      }
+      if (sorted.ignored.length && !sorted.relink.length && !sorted.importAsLayers.length) {
+        showToast(`Not a supported image, video or audio file: ${sorted.ignored.map((f) => f.name).join(', ')}`);
+        return;
+      }
+      void (async () => {
+        if (sorted.relink.length) {
+          const { matched } = await handleAutoMatchFiles(sorted.relink);
+          if (matched) showToast(`Relinked ${matched} missing media file${matched > 1 ? 's' : ''}.`);
+        }
+        if (sorted.importAsLayers.length) await handleAddMediaFilesAsLayers(sorted.importAsLayers, startTimeMs);
+      })().catch((err) => setErrorMessage(err instanceof Error ? err.message : 'Could not import the dropped files.'));
+    },
+    [handleAddMediaFilesAsLayers, handleAutoMatchFiles, handleOpenXmlFile, mediaAssets, showToast],
+  );
+
+  /** A Project panel asset dragged onto the timeline or composition. */
+  const handleDropAsset = useCallback(
+    (uri: string, startTimeMs?: number) => {
+      const asset = mediaAssets.find((a) => a.uri === uri);
+      if (asset) handleAddSharedAssetToTimeline(asset, startTimeMs);
+    },
+    [handleAddSharedAssetToTimeline, mediaAssets],
   );
 
   const handleDuplicateSavedProject = useCallback(
@@ -2541,6 +2558,22 @@ export function App() {
       <div
         className={`ae-shell ${viewMode === 'home' ? 'is-behind-home' : ''}`}
         style={shellStyle}
+        // Drops the composition and timeline don't handle (Project panel, docks): import at the
+        // playhead instead of letting the browser navigate away to the file.
+        onDragOver={(e) => {
+          if (viewMode === 'home') return;
+          if (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={(e) => {
+          if (viewMode === 'home') return;
+          e.preventDefault();
+          const assetUri = e.dataTransfer.getData(ASSET_DRAG_TYPE);
+          if (assetUri) handleDropAsset(assetUri);
+          else if (e.dataTransfer.files.length) handleDropFiles(Array.from(e.dataTransfer.files));
+        }}
       >
         <AeTopChrome
           project={project}
@@ -2708,7 +2741,8 @@ export function App() {
             onSelectLayer={setSelectedLayerId}
             onToggleCheckerboard={handleToggleCheckerboard}
             onOpenXmlFile={handleOpenXmlFile}
-            onDropMediaFiles={handleDropMediaFilesOnStage}
+            onDropFiles={handleDropFiles}
+            onDropAsset={handleDropAsset}
             onLoadLocalSample={() => void handleLoadLocalSample()}
           />
 
@@ -2847,6 +2881,8 @@ export function App() {
           waveformRevision={waveformRevision}
           ramCachedRanges={previewCache.status?.ranges}
           diskCachedRanges={previewCache.status?.diskRanges}
+          onDropFiles={handleDropFiles}
+          onDropAsset={handleDropAsset}
           onSeek={handleSeek}
           onSeekKeyframe={(timeMs) => {
             setIsPlaying(false);
