@@ -230,7 +230,11 @@ export function normalizeEvenDimension(v: number): number {
 
 /**
  * Resolves the preferred base export dimensions for an Alight Motion scene,
- * honoring `exportWidth` / `exportHeight` from XML when present and falling back to `width` / `height`.
+ * honoring `exportWidth` / `exportHeight` from XML only when both are valid AND
+ * preserve the scene's aspect ratio (`width / height`). Stale or mismatched XML
+ * export dimensions (e.g. a 1080×1080 1:1 project carrying leftover `1080×1920`
+ * `exportWidth`/`exportHeight`) fall back to `scene.width × scene.height` so
+ * exports and snapshots are never stretched.
  */
 export function resolveProjectBaseDimensions(scene: {
   width: number;
@@ -238,19 +242,32 @@ export function resolveProjectBaseDimensions(scene: {
   exportWidth?: number;
   exportHeight?: number;
 }): { width: number; height: number } {
-  const rawW =
-    scene.exportWidth !== undefined && Number.isFinite(scene.exportWidth) && scene.exportWidth > 0
-      ? scene.exportWidth
-      : scene.width;
-  const rawH =
+  const safeSceneW = Number.isFinite(scene.width) && scene.width > 0 ? scene.width : 2;
+  const safeSceneH = Number.isFinite(scene.height) && scene.height > 0 ? scene.height : 2;
+
+  const hasValidExportDims =
+    scene.exportWidth !== undefined &&
+    Number.isFinite(scene.exportWidth) &&
+    scene.exportWidth > 0 &&
     scene.exportHeight !== undefined &&
     Number.isFinite(scene.exportHeight) &&
-    scene.exportHeight > 0
-      ? scene.exportHeight
-      : scene.height;
+    scene.exportHeight > 0;
+
+  if (hasValidExportDims) {
+    const sceneAspect = safeSceneW / safeSceneH;
+    const exportAspect = scene.exportWidth! / scene.exportHeight!;
+    const relAspectDiff = Math.abs(exportAspect - sceneAspect) / Math.max(sceneAspect, 1e-6);
+    if (relAspectDiff <= 0.02) {
+      return {
+        width: normalizeEvenDimension(scene.exportWidth!),
+        height: normalizeEvenDimension(scene.exportHeight!),
+      };
+    }
+  }
+
   return {
-    width: normalizeEvenDimension(rawW),
-    height: normalizeEvenDimension(rawH),
+    width: normalizeEvenDimension(safeSceneW),
+    height: normalizeEvenDimension(safeSceneH),
   };
 }
 

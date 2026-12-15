@@ -496,7 +496,8 @@ describe('computeScaledDimensions', () => {
     expect(computeScaledDimensions(1080, 1920, 720, true)).toEqual({ width: 720, height: 1280 });
   });
 
-  it('resolveProjectBaseDimensions prefers XML exportWidth/exportHeight when valid', () => {
+  it('resolveProjectBaseDimensions prefers XML exportWidth/exportHeight only when aspect ratio matches scene', () => {
+    // Matching aspect ratio (9:16 540x960 -> 1080x1920) honors higher export resolution
     expect(
       resolveProjectBaseDimensions({
         width: 540,
@@ -505,6 +506,46 @@ describe('computeScaledDimensions', () => {
         exportHeight: 1920,
       }),
     ).toEqual({ width: 1080, height: 1920 });
+
+    // Matching 1:1 aspect ratio (1080x1080 -> 2160x2160) honors 4K square export resolution
+    expect(
+      resolveProjectBaseDimensions({
+        width: 1080,
+        height: 1080,
+        exportWidth: 2160,
+        exportHeight: 2160,
+      }),
+    ).toEqual({ width: 2160, height: 2160 });
+
+    // Mismatched stale XML exportWidth/exportHeight (1:1 project with leftover 9:16 export dims) falls back to 1:1
+    expect(
+      resolveProjectBaseDimensions({
+        width: 1080,
+        height: 1080,
+        exportWidth: 1080,
+        exportHeight: 1920,
+      }),
+    ).toEqual({ width: 1080, height: 1080 });
+
+    // Landscape 16:9 project with stale portrait 9:16 export dims falls back to 16:9
+    expect(
+      resolveProjectBaseDimensions({
+        width: 1920,
+        height: 1080,
+        exportWidth: 1080,
+        exportHeight: 1920,
+      }),
+    ).toEqual({ width: 1920, height: 1080 });
+
+    // Partial exportWidth without exportHeight never mixes axes
+    expect(
+      resolveProjectBaseDimensions({
+        width: 1080,
+        height: 1080,
+        exportWidth: 2160,
+      }),
+    ).toEqual({ width: 1080, height: 1080 });
+
     expect(resolveProjectBaseDimensions({ width: 540, height: 960 })).toEqual({
       width: 540,
       height: 960,
