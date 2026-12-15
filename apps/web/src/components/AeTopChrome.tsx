@@ -78,6 +78,9 @@ export interface AeTopChromeProps {
   onApplyQuickEffect: (effectId: string) => void;
   onPasteEffect: () => void;
   onTogglePlay: () => void;
+  ramPreviewBuilding?: boolean;
+  onRamPreview?: () => void;
+  onClearRamCache?: () => void;
   onStepFrame: (delta: number) => void;
   onJumpStart: () => void;
   onJumpEnd: () => void;
@@ -173,6 +176,9 @@ export function AeTopChrome({
   onApplyQuickEffect,
   onPasteEffect,
   onTogglePlay,
+  ramPreviewBuilding = false,
+  onRamPreview,
+  onClearRamCache,
   onStepFrame,
   onJumpStart,
   onJumpEnd,
@@ -279,6 +285,19 @@ export function AeTopChrome({
         shortcut: 'Space',
         disabled: !hasProject,
         onClick: onTogglePlay,
+      },
+      {
+        kind: 'item',
+        label: ramPreviewBuilding ? 'Cancel RAM Preview' : 'RAM Preview',
+        shortcut: ramPreviewBuilding ? 'Esc' : 'Numpad 0',
+        disabled: !hasProject || !onRamPreview,
+        onClick: () => onRamPreview?.(),
+      },
+      {
+        kind: 'item',
+        label: 'Purge RAM Cache',
+        disabled: !hasProject || !onClearRamCache,
+        onClick: () => onClearRamCache?.(),
       },
       {
         kind: 'item',

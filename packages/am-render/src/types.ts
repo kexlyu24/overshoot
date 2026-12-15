@@ -188,6 +188,13 @@ export interface AmSceneRenderer {
   syncAudio(timeMs: number, playing: boolean, playbackRate?: number): void;
   setAudioMuted(muted: boolean): void;
   setCheckerboard(enabled: boolean): void;
+  /**
+   * Increases whenever something changes what a frame would look like (project, visibility,
+   * checkerboard, media, fonts, catalog). Frame caches compare it to know when they are stale.
+   */
+  getContentRevision(): number;
+  /** Shows an already-rendered frame (e.g. from a RAM preview cache) on the canvas, scaled to fill it. */
+  presentImage(image: ImageBitmap): void;
   resize(width: number, height: number): void;
   clear(bgcolor?: string): void;
   dispose(): void;

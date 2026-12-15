@@ -7,6 +7,9 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **RAM Preview** ala After Effects: tombol `RAM Preview` di panel Preview (shortcut `Numpad 0` / `0`, menu Composition) merender semua frame komposisi aktif ke memori (`ImageBitmap`) dengan seek video tepat per frame, lalu memutarnya real-time tanpa render ulang. Pilihan resolusi cache (Full / Half / Quarter) dan batas memori (512 MB–4 GB) tersimpan di `localStorage`; garis hijau di ruler timeline menandai frame yang ter-cache. Cache otomatis dibuang saat ada edit, perubahan visibilitas/checkerboard, relink media, font baru, atau masuk/keluar pre-comp (`WebGL2SceneRenderer.getContentRevision()`), dan build dibatalkan oleh `Esc`, seek, Play, export, atau perekaman. Saat di-pause, frame kembali dirender penuh. Modul: `apps/web/src/preview/ramPreview.ts`, `presentImage()` di renderer.
+
 ### Fixed
 - Kebocoran memori GPU saat preview: `FboPool` menyimpan buffer idle untuk setiap ukuran FBO selamanya, sehingga pre-comp yang skalanya beranimasi (atau margin overdraw yang berubah) membuat buffer baru tiap frame tanpa pernah dibebaskan (≈4,5 GB setelah 3 detik animasi pada proyek uji). Buffer idle yang tidak dipakai ulang dalam 2 frame kini dibebaskan (`FboPool.endFrame()` dipanggil di akhir `renderFrame`), dan cache tekstur shape/teks kini juga dibatasi total byte (256 MB / 128 MB), bukan hanya jumlah entri. Proyek uji yang sama kini tertahan di ≈160 MB.
 - Playback video di editor tidak lagi patah-patah: saat Play, elemen `<video>` kini diputar sungguhan (mengikuti Speed timeline × speed layer) dan hanya di-seek bila meleset > 0,25 detik, alih-alih di-seek setiap frame. Video di-pause otomatis saat Pause atau saat layernya tidak aktif; scrub dan export MP4 tetap seek tepat per frame (`MediaManager.setPlayback/beginFrame/endFrame`, `WebGL2SceneRenderer.syncAudio/prepareFrame`).

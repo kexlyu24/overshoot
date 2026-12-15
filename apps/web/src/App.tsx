@@ -78,6 +78,17 @@ import { CloseIcon } from './components/AeIcons.js';
 import { ViewportStage } from './components/ViewportStage.js';
 import { TimelineBar } from './components/TimelineBar.js';
 import { editTimelineKeyframe } from './timelineKeyframes.js';
+import {
+  RAM_PREVIEW_SCALES,
+  RamPreviewCache,
+  buildRamPreview,
+  loadRamPreviewSettings,
+  ramPreviewFrameAt,
+  ramPreviewFrameCount,
+  saveRamPreviewSettings,
+  type RamPreviewSettings,
+  type RamPreviewStatus,
+} from './preview/ramPreview.js';
 import { MediaRelinkModal } from './components/MediaRelinkModal.js';
 import { ExportPanel } from './components/ExportPanel.js';
 import { CurveEditorModal } from './components/CurveEditorModal.js';
@@ -300,7 +311,7 @@ interface AePanelLayoutSizes {
 const DEFAULT_PANEL_LAYOUT: AePanelLayoutSizes = {
   leftDockWidth: 274,
   rightDockWidth: 312,
-  rightTopHeight: 114,
+  rightTopHeight: 178,
   timelineHeight: 254,
   timelineGutterWidth: 288,
 };
@@ -318,7 +329,11 @@ function loadSavedPanelLayout(): AePanelLayoutSizes {
     return {
       leftDockWidth: pick(parsed.leftDockWidth, DEFAULT_PANEL_LAYOUT.leftDockWidth, 180, 620),
       rightDockWidth: pick(parsed.rightDockWidth, DEFAULT_PANEL_LAYOUT.rightDockWidth, 220, 620),
-      rightTopHeight: pick(parsed.rightTopHeight, DEFAULT_PANEL_LAYOUT.rightTopHeight, 76, 340),
+      // 114 was the old default, too short for the RAM Preview controls: move it to the new default.
+      rightTopHeight:
+        parsed.rightTopHeight === 114
+          ? DEFAULT_PANEL_LAYOUT.rightTopHeight
+          : pick(parsed.rightTopHeight, DEFAULT_PANEL_LAYOUT.rightTopHeight, 76, 340),
       timelineHeight: pick(parsed.timelineHeight, DEFAULT_PANEL_LAYOUT.timelineHeight, 132, 720),
       timelineGutterWidth: pick(
         parsed.timelineGutterWidth,
@@ -331,6 +346,12 @@ function loadSavedPanelLayout(): AePanelLayoutSizes {
     return DEFAULT_PANEL_LAYOUT;
   }
 }
+
+function sceneFphs(project: AmProject): number {
+  return project.scene.fphs > 0 ? project.scene.fphs : Math.round((project.scene.fps || 60) * 100);
+}
+
+const MB = 1024 * 1024;
 
 function captureCanvasThumbnail(canvas: HTMLCanvasElement | null): string | undefined {
   if (!canvas || canvas.width <= 0 || canvas.height <= 0) return undefined;
@@ -459,6 +480,13 @@ export function App() {
   const mediaFallbackMapRef = useRef<Map<string, MediaAssetEntry>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
+  const [ramSettings, setRamSettings] = useState<RamPreviewSettings>(loadRamPreviewSettings);
+  const [ramStatus, setRamStatus] = useState<RamPreviewStatus | null>(null);
+  const ramSettingsRef = useRef(ramSettings);
+  ramSettingsRef.current = ramSettings;
+  const ramCacheRef = useRef<RamPreviewCache | null>(null);
+  const ramBuildRef = useRef<AbortController | null>(null);
+  const ramCacheProjectRef = useRef<AmProject | null>(null);
 
   const activeSceneInfo = useMemo(
     () => (project ? getSceneAtPath(project, scenePath) : null),
@@ -535,6 +563,24 @@ export function App() {
     setMediaAssets(Array.from(merged.values()));
   }, []);
 
+  const refreshRamStatus = useCallback((building: boolean) => {
+    const cache = ramCacheRef.current;
+    const proj = activeProjectRef.current;
+    if (!cache || !proj) {
+      setRamStatus(null);
+      return;
+    }
+    const fphs = sceneFphs(proj);
+    setRamStatus({
+      building,
+      cachedFrames: cache.frameCount,
+      totalFrames: ramPreviewFrameCount(proj.scene.totalTime, fphs),
+      usedBytes: cache.usedBytes,
+      budgetBytes: cache.budgetBytes,
+      ranges: cache.ranges(fphs),
+    });
+  }, []);
+
   const renderAtTime = useCallback((timeMs: number, playing: boolean) => {
     const renderer = rendererRef.current;
     const proj = activeProjectRef.current;
@@ -543,13 +589,25 @@ export function App() {
     const totalTime = Math.max(0, proj.scene.totalTime);
     const clamped = totalTime > 0 ? Math.min(totalTime, Math.max(0, timeMs)) : 0;
 
-    const frameStats = renderer.renderFrame(clamped);
+    // Any interactive render (seek, step, edit) takes the canvas back from a RAM preview build.
+    ramBuildRef.current?.abort();
+    const ramCache = ramCacheRef.current;
+    if (ramCache?.sync(`${renderer.getContentRevision()}:${ramSettingsRef.current.resolution}`)) {
+      refreshRamStatus(false);
+    }
+    const frame = ramPreviewFrameAt(clamped, sceneFphs(proj));
+    const cachedFrame = playing ? ramCache?.get(frame) : undefined;
+    if (cachedFrame) {
+      renderer.presentImage(cachedFrame);
+      setStats((prev) => (prev ? { ...prev, frame, timeMs: clamped } : prev));
+    } else {
+      setStats(renderer.renderFrame(clamped));
+    }
     const states = renderer.getLayerStates(clamped);
     renderer.syncAudio(clamped, playing, playbackRateRef.current);
 
-    setStats(frameStats);
     setLayerStates(states);
-  }, []);
+  }, [refreshRamStatus]);
 
   // Initialize WebGL2 renderer once on mount
   useEffect(() => {
@@ -978,6 +1036,11 @@ export function App() {
     return () => {
       cancelAnimationFrame(rafId);
       rendererRef.current?.syncAudio(currentTimeRef.current, false, playbackRateRef.current);
+      // Show the paused frame at full quality instead of the (possibly lower-res) RAM preview frame.
+      // Skipped while a RAM preview build owns the canvas: rendering here would cancel it.
+      if (!ramBuildRef.current && activeProjectRef.current) {
+        renderAtTime(currentTimeRef.current, false);
+      }
     };
   }, [isPlaying, isRecording, activeProject, renderAtTime]);
 
@@ -994,9 +1057,110 @@ export function App() {
     [renderAtTime],
   );
 
+  const handleRamPreview = useCallback(async () => {
+    // Pressing RAM Preview again while it builds cancels it, like After Effects.
+    if (ramBuildRef.current) {
+      ramBuildRef.current.abort();
+      return;
+    }
+    const renderer = rendererRef.current;
+    const proj = activeProjectRef.current;
+    const canvas = canvasRef.current;
+    if (!renderer || !proj || !canvas || isRecordingRef.current) return;
+    if (proj.scene.totalTime <= 0) return;
+
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    if (!ramCacheRef.current) {
+      ramCacheRef.current = new RamPreviewCache(ramSettingsRef.current.budgetMb * MB);
+    }
+    const cache = ramCacheRef.current;
+    const settings = ramSettingsRef.current;
+    cache.setBudget(settings.budgetMb * MB);
+    cache.sync(`${renderer.getContentRevision()}:${settings.resolution}`);
+    if (ramCacheProjectRef.current !== proj) cache.clear();
+    ramCacheProjectRef.current = proj;
+
+    const controller = new AbortController();
+    ramBuildRef.current = controller;
+    refreshRamStatus(true);
+    let lastUiUpdate = 0;
+    let status: 'complete' | 'full' | 'aborted' | 'stale' = 'aborted';
+    let totalFrames = 0;
+    try {
+      const result = await buildRamPreview({
+        renderer,
+        canvas,
+        cache,
+        sceneWidth: proj.scene.width,
+        sceneHeight: proj.scene.height,
+        totalTimeMs: proj.scene.totalTime,
+        fphs: sceneFphs(proj),
+        scale: RAM_PREVIEW_SCALES[settings.resolution],
+        getRevision: () => renderer.getContentRevision(),
+        signal: controller.signal,
+        onProgress: () => {
+          const now = performance.now();
+          if (now - lastUiUpdate > 120) {
+            lastUiUpdate = now;
+            refreshRamStatus(true);
+          }
+        },
+      });
+      status = result.status;
+      totalFrames = result.totalFrames;
+    } catch (err) {
+      showToast(`RAM preview failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (ramBuildRef.current === controller) ramBuildRef.current = null;
+    }
+    refreshRamStatus(false);
+
+    if (status === 'complete' || status === 'full') {
+      if (status === 'full') {
+        showToast(
+          `RAM cache full: ${cache.frameCount}/${totalFrames} frames cached. Lower the resolution or raise the limit.`,
+        );
+      }
+      currentTimeRef.current = 0;
+      setCurrentTimeMs(0);
+      isPlayingRef.current = true;
+      setIsPlaying(true);
+      return;
+    }
+    if (status === 'stale') showToast('RAM preview stopped: the composition changed.');
+    // If Play cancelled the build, the playback loop renders from here on; a paused render would stop its audio.
+    if (activeProjectRef.current && !isPlayingRef.current) renderAtTime(currentTimeRef.current, false);
+  }, [refreshRamStatus, renderAtTime, showToast]);
+
+  const handleClearRamCache = useCallback(() => {
+    ramBuildRef.current?.abort();
+    ramCacheRef.current?.clear();
+    refreshRamStatus(false);
+  }, [refreshRamStatus]);
+
+  const handleChangeRamSettings = useCallback(
+    (patch: Partial<RamPreviewSettings>) => {
+      const next = { ...ramSettingsRef.current, ...patch };
+      ramSettingsRef.current = next;
+      setRamSettings(next);
+      saveRamPreviewSettings(next);
+      ramBuildRef.current?.abort();
+      const cache = ramCacheRef.current;
+      if (cache) {
+        cache.setBudget(next.budgetMb * MB);
+        // A different resolution makes every cached frame the wrong size
+        if (patch.resolution) cache.clear();
+      }
+      refreshRamStatus(false);
+    },
+    [refreshRamStatus],
+  );
+
   const handleTogglePlay = useCallback(() => {
     const proj = activeProjectRef.current;
     if (!proj || isRecordingRef.current) return;
+    ramBuildRef.current?.abort();
     if (!isPlayingRef.current && proj.scene.totalTime > 0 && currentTimeRef.current >= proj.scene.totalTime) {
       currentTimeRef.current = 0;
       setCurrentTimeMs(0);
@@ -2252,6 +2416,10 @@ export function App() {
           setShowExportPanel(false);
           return;
         }
+        if (ramBuildRef.current) {
+          ramBuildRef.current.abort();
+          return;
+        }
       }
 
       const target = event.target as HTMLElement | null;
@@ -2299,6 +2467,9 @@ export function App() {
       if (event.code === 'Space') {
         event.preventDefault();
         handleTogglePlay();
+      } else if (event.code === 'Numpad0' || (event.key === '0' && !mod)) {
+        event.preventDefault();
+        void handleRamPreview();
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
         handleStepFrame(event.shiftKey ? -10 : -1);
@@ -2331,11 +2502,35 @@ export function App() {
     handleUndo,
     handleRedo,
     handleTogglePlay,
+    handleRamPreview,
     handleStepFrame,
     handleJumpStart,
     handleJumpEnd,
     handleToggleMute,
   ]);
+
+  // The exporter and WebM recorder drive the same canvas, so a RAM preview build must yield to them.
+  useEffect(() => {
+    if (showExportPanel || isRecording) ramBuildRef.current?.abort();
+  }, [showExportPanel, isRecording]);
+
+  // Cached frames belong to one composition state: drop them on any edit, drill in/out, or leaving the editor.
+  useEffect(() => {
+    if (ramCacheRef.current && ramCacheProjectRef.current !== activeProject) {
+      ramBuildRef.current?.abort();
+      ramCacheRef.current.clear();
+      ramCacheProjectRef.current = null;
+    }
+    refreshRamStatus(false);
+  }, [activeProject, refreshRamStatus]);
+
+  useEffect(
+    () => () => {
+      ramBuildRef.current?.abort();
+      ramCacheRef.current?.clear();
+    },
+    [],
+  );
 
   const mediaSummary = useMemo(() => {
     let linked = 0;
@@ -2516,6 +2711,9 @@ export function App() {
           onApplyQuickEffect={handleApplyQuickEffectById}
           onPasteEffect={() => selectedLayerId && editorActions.pasteEffect?.(selectedLayerId)}
           onTogglePlay={handleTogglePlay}
+          ramPreviewBuilding={Boolean(ramStatus?.building)}
+          onRamPreview={() => void handleRamPreview()}
+          onClearRamCache={handleClearRamCache}
           onStepFrame={handleStepFrame}
           onJumpStart={handleJumpStart}
           onJumpEnd={handleJumpEnd}
@@ -2676,6 +2874,13 @@ export function App() {
                 onChangePlaybackRate={setPlaybackRate}
                 onToggleMute={handleToggleMute}
                 onApplyEffectEntry={handleApplyCatalogEffectToSelected}
+                ramPreview={{
+                  status: ramStatus,
+                  settings: ramSettings,
+                  onStart: () => void handleRamPreview(),
+                  onClear: handleClearRamCache,
+                  onChangeSettings: handleChangeRamSettings,
+                }}
               />
             </>
           )}
@@ -2738,6 +2943,7 @@ export function App() {
             rendererRef.current?.getAudioWaveform(uri, buckets) ?? null
           }
           waveformRevision={waveformRevision}
+          ramCachedRanges={ramStatus?.ranges}
           onSeek={handleSeek}
           onSeekKeyframe={(timeMs) => {
             setIsPlaying(false);
@@ -2871,6 +3077,10 @@ export function App() {
                     <div className="wm-kv-row">
                       <span className="wm-kv-key">Play / Pause preview</span>
                       <span className="wm-kv-val wm-mono">Space</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">RAM Preview (cache all frames, then play) · Esc cancels</span>
+                      <span className="wm-kv-val wm-mono">Numpad 0 / 0</span>
                     </div>
                     <div className="wm-kv-row">
                       <span className="wm-kv-key">Step 1 frame / 10 frames</span>

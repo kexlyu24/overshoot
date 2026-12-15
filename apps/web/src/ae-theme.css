@@ -990,6 +990,54 @@ textarea {
   color: var(--text-secondary);
 }
 
+/* RAM Preview: green = cached, like After Effects */
+.ae-ram-btn {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid #2f6b45;
+  border-radius: 2px;
+  background: #1d3a28;
+  color: #8fe3ad;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ae-ram-btn:hover:not(:disabled) {
+  background: #24492f;
+}
+
+.ae-ram-btn.is-building {
+  border-color: #6b4a2f;
+  background: #3a2a1d;
+  color: #f0c08f;
+}
+
+.ae-ram-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ae-ram-meter {
+  flex: 1;
+  height: 4px;
+  min-width: 40px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #2b2b2b;
+}
+
+.ae-ram-meter > span {
+  display: block;
+  height: 100%;
+  background: #3fbf6a;
+  transition: width 0.12s linear;
+}
+
+.ae-ram-meter.is-building > span {
+  background: #e0a85a;
+}
+
 .ae-info-grid {
   padding: 8px 10px;
   display: grid;

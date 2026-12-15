@@ -17,9 +17,16 @@ import {
   SkipStartIcon,
   StepBackIcon,
   StepFwdIcon,
+  TrashIcon,
   VolumeIcon,
   VolumeMuteIcon,
 } from './AeIcons.js';
+import {
+  RAM_PREVIEW_BUDGET_OPTIONS_MB,
+  type RamPreviewResolution,
+  type RamPreviewSettings,
+  type RamPreviewStatus,
+} from '../preview/ramPreview.js';
 import { LayerInspector } from './LayerInspector.js';
 import { PanelSplitter } from './PanelSplitter.js';
 
@@ -59,6 +66,19 @@ export interface AeRightDockProps {
   onChangePlaybackRate: (rate: number) => void;
   onToggleMute: () => void;
   onApplyEffectEntry: (entry: EffectCatalogEntry) => void;
+  ramPreview?: RamPreviewPanelProps;
+}
+
+export interface RamPreviewPanelProps {
+  status: RamPreviewStatus | null;
+  settings: RamPreviewSettings;
+  onStart: () => void;
+  onClear: () => void;
+  onChangeSettings: (patch: Partial<RamPreviewSettings>) => void;
+}
+
+function formatBudget(mb: number): string {
+  return mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`;
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2] as const;
@@ -134,6 +154,7 @@ export function AeRightDock({
   onChangePlaybackRate,
   onToggleMute,
   onApplyEffectEntry,
+  ramPreview,
 }: AeRightDockProps) {
   const [topTab, setTopTab] = useState<RightTopTab>('preview');
   const [fxQuery, setFxQuery] = useState('');
@@ -339,6 +360,90 @@ export function AeRightDock({
                 </span>
               </div>
             </div>
+
+            {ramPreview && (() => {
+              const { status, settings } = ramPreview;
+              const building = Boolean(status?.building);
+              const cached = status?.cachedFrames ?? 0;
+              const total = status?.totalFrames ?? 0;
+              const pct = total > 0 ? Math.min(100, (cached / total) * 100) : 0;
+              return (
+                <>
+                  <div className="ae-preview-row" style={{ flexWrap: 'wrap', rowGap: 4 }}>
+                    <button
+                      type="button"
+                      className={`ae-ram-btn ${building ? 'is-building' : ''}`}
+                      disabled={!project}
+                      onClick={ramPreview.onStart}
+                      title={
+                        building
+                          ? 'Cancel RAM Preview (Esc)'
+                          : 'Render every frame into memory, then play it in real time (Numpad 0)'
+                      }
+                    >
+                      {building ? 'Cancel' : 'RAM Preview'}
+                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <select
+                        className="wm-speed-select"
+                        style={{ height: 22 }}
+                        value={settings.resolution}
+                        disabled={!project}
+                        aria-label="RAM preview resolution"
+                        title="Resolution of cached frames: lower fits more frames in memory"
+                        onChange={(e) =>
+                          ramPreview.onChangeSettings({ resolution: e.target.value as RamPreviewResolution })
+                        }
+                      >
+                        <option value="full">Full</option>
+                        <option value="half">Half</option>
+                        <option value="quarter">Quarter</option>
+                      </select>
+                      <select
+                        className="wm-speed-select"
+                        style={{ height: 22 }}
+                        value={settings.budgetMb}
+                        disabled={!project}
+                        aria-label="RAM cache memory limit"
+                        title="Maximum memory the RAM preview cache may use"
+                        onChange={(e) => ramPreview.onChangeSettings({ budgetMb: Number(e.target.value) })}
+                      >
+                        {RAM_PREVIEW_BUDGET_OPTIONS_MB.map((mb) => (
+                          <option key={mb} value={mb}>
+                            {formatBudget(mb)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="ae-preview-row">
+                    <span
+                      className={`ae-ram-meter ${building ? 'is-building' : ''}`}
+                      role="progressbar"
+                      aria-label="Cached frames"
+                      aria-valuemin={0}
+                      aria-valuemax={total}
+                      aria-valuenow={cached}
+                    >
+                      <span style={{ width: `${pct}%` }} />
+                    </span>
+                    <span className="wm-mono" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
+                      {cached}/{total} · {Math.round((status?.usedBytes ?? 0) / (1024 * 1024))} MB
+                    </span>
+                    <button
+                      type="button"
+                      className="wm-icon-btn"
+                      disabled={!project || (cached === 0 && !building)}
+                      onClick={ramPreview.onClear}
+                      title="Purge RAM cache"
+                      aria-label="Purge RAM cache"
+                    >
+                      <TrashIcon size={12} />
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         ) : (
           <div className="ae-info-grid wm-mono">
