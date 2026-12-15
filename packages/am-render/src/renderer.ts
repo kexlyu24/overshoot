@@ -380,15 +380,36 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     this.shapeRasterizer.clearCache(this.gl);
   }
 
+  private collectAllProjectMedia(project: AmProject): AmProject['media'] {
+    const out: AmProject['media'] = [];
+    const seen = new Set<string>();
+    const walk = (scene: AmProject) => {
+      for (const item of scene.media) {
+        if (item.uri && !seen.has(item.uri)) {
+          seen.add(item.uri);
+          out.push(item);
+        }
+      }
+      for (const layer of scene.layers) {
+        if (layer.nestedScene) {
+          walk(layer.nestedScene);
+        }
+      }
+    };
+    walk(project);
+    return out;
+  }
+
   setProject(project: AmProject | null): void {
     this.project = project;
     this.visibilityOverrides.clear();
     this.shapeRasterizer.clearCache(this.gl);
     this.textRasterizer.clearCache(this.gl);
-    this.audioEngine.sync([], 0, false);
+    this.audioEngine.clear();
+    this.mediaManager.clear(this.gl);
 
     if (project) {
-      this.mediaManager.registerProjectMedia(project.media);
+      this.mediaManager.registerProjectMedia(this.collectAllProjectMedia(project));
       this.resize(project.scene.width, project.scene.height);
     }
   }
@@ -403,7 +424,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     this.project = project;
     this.shapeRasterizer.clearCache(this.gl);
     this.textRasterizer.clearCache(this.gl);
-    this.mediaManager.registerProjectMedia(project.media);
+    this.mediaManager.registerProjectMedia(this.collectAllProjectMedia(project));
     if (
       !prev ||
       prev.scene.width !== project.scene.width ||

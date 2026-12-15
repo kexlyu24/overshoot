@@ -13,6 +13,7 @@ import {
   duplicateLayer,
   frameNumberFromTime,
   getSceneAtPath,
+  importProjectAsEmbedScene,
   layerFractionalTime,
   parseAmColor,
   parseProject,
@@ -376,6 +377,7 @@ export function App() {
   const [showSceneSettings, setShowSceneSettings] = useState<boolean>(false);
   const [showLibraryModal, setShowLibraryModal] = useState<boolean>(false);
   const [showLinkModal, setShowLinkModal] = useState<boolean>(false);
+  const [linkModalMode, setLinkModalMode] = useState<'open' | 'import'>('open');
   const [initialLinkUrl, setInitialLinkUrl] = useState<string>('');
   const [addEffectLayerId, setAddEffectLayerId] = useState<string | null>(null);
   const [curveTarget, setCurveTarget] = useState<CurveEditorTarget | null>(null);
@@ -439,6 +441,7 @@ export function App() {
   const rendererRef = useRef<AmSceneRenderer | null>(null);
   const historyRef = useRef<EditorHistory<AmProject> | null>(null);
   const xmlInputRef = useRef<HTMLInputElement | null>(null);
+  const importProjectInputRef = useRef<HTMLInputElement | null>(null);
 
   const projectRef = useRef<AmProject | null>(null);
   const activeProjectRef = useRef<AmProject | null>(null);
@@ -494,16 +497,26 @@ export function App() {
     const merged = new Map<string, MediaAssetEntry>();
 
     if (proj) {
-      for (const item of proj.media) {
-        merged.set(item.uri, {
-          uri: item.uri,
-          meta: item,
-          status: 'missing',
-          kind: inferMediaKind(item.type || item.filename || item.uri),
-          width: item.width ?? 0,
-          height: item.height ?? 0,
-        });
-      }
+      const registerTreeMedia = (scene: AmProject) => {
+        for (const item of scene.media) {
+          if (!merged.has(item.uri)) {
+            merged.set(item.uri, {
+              uri: item.uri,
+              meta: item,
+              status: 'missing',
+              kind: inferMediaKind(item.type || item.filename || item.uri),
+              width: item.width ?? 0,
+              height: item.height ?? 0,
+            });
+          }
+        }
+        for (const layer of scene.layers) {
+          if (layer.nestedScene) {
+            registerTreeMedia(layer.nestedScene);
+          }
+        }
+      };
+      registerTreeMedia(proj);
     }
 
     for (const [uri, fallbackEntry] of mediaFallbackMapRef.current.entries()) {
@@ -868,6 +881,7 @@ export function App() {
     if (!openParam) return;
     const parsed = parseProjectLink(openParam) ?? (extractProjectLinkFromText(openParam) ? parseProjectLink(extractProjectLinkFromText(openParam)!) : null);
     if (!parsed) return;
+    setLinkModalMode('open');
     setInitialLinkUrl(parsed.toString());
     setShowLinkModal(true);
     try {
@@ -1492,6 +1506,220 @@ export function App() {
       }
     },
     [loadXmlText, renderAtTime, showToast, syncMediaAssetsFromRenderer, updateLinkedAudio],
+  );
+
+  const handleImportProjectIntoWorkspaceFromXmlAndBlobs = useCallback(
+    async (
+      xmlText: string,
+      titleHint: string,
+      mediaEntries: Array<{ uri: string; fileName: string; blob: Blob }>,
+      bundledFonts?: Array<{ fileName: string; data: ArrayBuffer }>,
+    ) => {
+      const root = projectRef.current;
+      const renderer = rendererRef.current;
+      if (!root) {
+        setErrorMessage('Open or create a composition first before importing another project into the workspace.');
+        return;
+      }
+
+      const importedParsed = normalizeParsedProject(parseProject(xmlText));
+      const projId = ensureActiveLibraryId();
+      const currentPath = scenePathRef.current;
+
+      let uriRemap: Record<string, string> = {};
+      let createdLayerId = '';
+      let addedMediaCount = 0;
+
+      const label = (titleHint || importedParsed.scene.title || 'Imported Comp').trim();
+      const startTimeMs = Math.round(currentTimeRef.current);
+
+      if (currentPath.length === 0) {
+        const res = importProjectAsEmbedScene(root, importedParsed, { label, startTimeMs });
+        uriRemap = res.uriRemap;
+        createdLayerId = res.layerId;
+        addedMediaCount = res.addedMediaCount;
+        commitProjectEdit(res.project);
+      } else {
+        // Compute collision-free import against full root, then insert pre-comp into active nested scene
+        const rootCheck = importProjectAsEmbedScene(root, importedParsed, { label, startTimeMs });
+        uriRemap = rootCheck.uriRemap;
+        createdLayerId = rootCheck.layerId;
+        addedMediaCount = rootCheck.addedMediaCount;
+        const importedLayer = rootCheck.project.layers[rootCheck.project.layers.length - 1]!;
+        const nextWithSub = updateSceneAtPath(root, currentPath, (sub) => ({
+          ...sub,
+          scene: {
+            ...sub.scene,
+            totalTime: Math.max(sub.scene.totalTime, importedLayer.endTime),
+          },
+          layers: [...sub.layers, importedLayer],
+        }));
+        const nextRoot: AmProject = {
+          ...nextWithSub,
+          media: rootCheck.project.media,
+        };
+        commitProjectEdit(nextRoot);
+      }
+
+      if (createdLayerId) {
+        setSelectedLayerId(createdLayerId);
+      }
+
+      // Register any bundled fonts
+      let installedFonts = 0;
+      if (bundledFonts && bundledFonts.length > 0) {
+        for (const font of bundledFonts) {
+          try {
+            const fontFile = new File([font.data], font.fileName, { type: 'application/octet-stream' });
+            const saved = await saveCustomFont(fontFile);
+            if (renderer) {
+              await renderer.registerImportedFont(saved.fileName, saved.data);
+            }
+            installedFonts += 1;
+          } catch {
+            // Skip invalid/duplicate fonts gracefully
+          }
+        }
+        if (installedFonts > 0) {
+          try {
+            setSavedFonts(await listCustomFonts());
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      // Link all imported media blobs using their collision-free remapped URIs
+      let linkedCount = 0;
+      if (renderer && mediaEntries.length > 0) {
+        for (const media of mediaEntries) {
+          const targetUri = uriRemap[media.uri] ?? media.uri;
+          try {
+            const entry = await renderer.linkMediaFile(targetUri, media.blob, media.fileName);
+            if (activeLibraryIdRef.current !== projId) return;
+            mediaFallbackMapRef.current.set(targetUri, {
+              ...entry,
+              status: 'linked',
+              fileName: media.fileName,
+            });
+            void saveProjectMediaBlob(projId, targetUri, media.fileName, media.blob).catch(() => {});
+            linkedCount += 1;
+          } catch {
+            // Leave unlinked entry available for manual relink
+          }
+        }
+      }
+
+      if (activeLibraryIdRef.current !== projId) return;
+
+      if (projectRef.current) {
+        syncMediaAssetsFromRenderer(projectRef.current);
+        renderAtTime(currentTimeRef.current, false);
+        void persistCurrentProjectToLibrary({ silent: true });
+      }
+
+      const detailParts = [`${importedParsed.layers.length} layers`];
+      if (linkedCount > 0 || addedMediaCount > 0) {
+        detailParts.push(`${linkedCount}/${Math.max(linkedCount, addedMediaCount)} shared media linked`);
+      }
+      if (installedFonts > 0) {
+        detailParts.push(`${installedFonts} font${installedFonts > 1 ? 's' : ''}`);
+      }
+      showToast(`Imported "${label}" into workspace (${detailParts.join(' · ')})`);
+    },
+    [
+      commitProjectEdit,
+      ensureActiveLibraryId,
+      persistCurrentProjectToLibrary,
+      renderAtTime,
+      showToast,
+      syncMediaAssetsFromRenderer,
+    ],
+  );
+
+  const handleImportPackageIntoWorkspace = useCallback(
+    async (pkg: UnpackedProjectPackage, sceneIndex = 0) => {
+      const scene = pkg.scenes[sceneIndex] ?? pkg.scenes[0];
+      if (!scene) {
+        setErrorMessage('No valid scene found in package.');
+        return;
+      }
+      await handleImportProjectIntoWorkspaceFromXmlAndBlobs(
+        scene.xml,
+        scene.title,
+        scene.linkedMedia.map((m) => ({ uri: m.uri, fileName: m.fileName, blob: m.blob })),
+        pkg.fonts,
+      );
+    },
+    [handleImportProjectIntoWorkspaceFromXmlAndBlobs],
+  );
+
+  const handleImportProjectFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    void file
+      .arrayBuffer()
+      .then((buf) => {
+        const pkg = unpackProjectPayload(new Uint8Array(buf), file.name);
+        return handleImportPackageIntoWorkspace(pkg, 0);
+      })
+      .catch((err) => setErrorMessage(err instanceof Error ? err.message : String(err)));
+  };
+
+  const handleImportSavedProjectIntoWorkspace = useCallback(
+    async (record: SavedProjectRecord) => {
+      setShowLibraryModal(false);
+      try {
+        const blobs = await listProjectMediaBlobs(record.id);
+        await handleImportProjectIntoWorkspaceFromXmlAndBlobs(
+          record.xml,
+          record.title,
+          blobs.map((b) => ({ uri: b.uri, fileName: b.fileName, blob: b.blob })),
+        );
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [handleImportProjectIntoWorkspaceFromXmlAndBlobs],
+  );
+
+  const handleAddSharedAssetToTimeline = useCallback(
+    (asset: MediaAssetEntry) => {
+      const root = projectRef.current;
+      if (!root) return;
+      const displayName =
+        asset.fileName || asset.meta?.filename || asset.meta?.title || getUriBasename(asset.uri);
+      const kind: 'image' | 'video' | 'audio' =
+        asset.kind === 'audio' || asset.kind === 'video' || asset.kind === 'image'
+          ? asset.kind
+          : inferMediaKind(asset.meta?.type || displayName) === 'audio'
+            ? 'audio'
+            : inferMediaKind(asset.meta?.type || displayName) === 'video'
+              ? 'video'
+              : 'image';
+
+      let createdId = '';
+      commitActiveSceneEdit((sub) => {
+        const res = addMediaLayer(sub, {
+          kind,
+          uri: asset.uri,
+          fileName: displayName,
+          width: asset.width || asset.meta?.width || undefined,
+          height: asset.height || asset.meta?.height || undefined,
+          durationMs: asset.durationMs ?? asset.meta?.duration,
+          startTimeMs: Math.round(currentTimeRef.current),
+          mimeType: asset.meta?.type,
+        });
+        createdId = res.layerId;
+        return res.project;
+      });
+      if (createdId) {
+        setSelectedLayerId(createdId);
+        showToast(`Added "${displayName}" to active composition`);
+      }
+    },
+    [commitActiveSceneEdit, showToast],
   );
 
   const handleDuplicateSavedProject = useCallback(
@@ -2173,6 +2401,13 @@ export function App() {
         onChange={handleXmlInputChange}
       />
       <input
+        ref={importProjectInputRef}
+        type="file"
+        accept=".xml,.amproj,.absproj,.zip,text/xml,application/xml,application/zip,application/octet-stream"
+        className="wm-hidden-input"
+        onChange={handleImportProjectFileChange}
+      />
+      <input
         ref={topMediaInputRef}
         type="file"
         multiple
@@ -2197,6 +2432,7 @@ export function App() {
           onCreateProject={handleCreateBlankProject}
           onOpenXmlFile={handleOpenXmlFile}
           onOpenFromLink={() => {
+            setLinkModalMode('open');
             setInitialLinkUrl('');
             setShowLinkModal(true);
           }}
@@ -2243,6 +2479,13 @@ export function App() {
           onCreateBlankProject={() => handleCreateBlankProject()}
           onTriggerOpenXml={() => xmlInputRef.current?.click()}
           onOpenFromLink={() => {
+            setLinkModalMode('open');
+            setInitialLinkUrl('');
+            setShowLinkModal(true);
+          }}
+          onTriggerImportProjectFile={() => importProjectInputRef.current?.click()}
+          onImportProjectFromLink={() => {
+            setLinkModalMode('import');
             setInitialLinkUrl('');
             setShowLinkModal(true);
           }}
@@ -2311,6 +2554,13 @@ export function App() {
                 onOpenMediaRelink={() => setShowMediaModal(true)}
                 onOpenSceneSettings={() => setShowSceneSettings(true)}
                 onTriggerImportMedia={() => topMediaInputRef.current?.click()}
+                onTriggerImportProjectFile={() => importProjectInputRef.current?.click()}
+                onImportProjectFromLink={() => {
+                  setLinkModalMode('import');
+                  setInitialLinkUrl('');
+                  setShowLinkModal(true);
+                }}
+                onAddAssetToTimeline={handleAddSharedAssetToTimeline}
                 onCreateBlankProject={() => handleCreateBlankProject()}
                 onOpenLibrary={() => setShowLibraryModal(true)}
               />
@@ -2576,6 +2826,7 @@ export function App() {
           lastSavedAt={lastSavedAt}
           onClose={() => setShowLibraryModal(false)}
           onOpenProject={handleOpenSavedProject}
+          onImportProjectIntoWorkspace={handleImportSavedProjectIntoWorkspace}
           onSaveCurrentNow={() => persistCurrentProjectToLibrary({ silent: false })}
           onDuplicateProject={handleDuplicateSavedProject}
           onDeleteProject={handleDeleteSavedProject}
@@ -2669,12 +2920,17 @@ export function App() {
         )}
       </div>
 
-      {/* Open Project from Link / QR Modal (Rendered above both Home Screen & Editor Workspace) */}
+      {/* Open / Import Project from Link / QR Modal (Rendered above both Home Screen & Editor Workspace) */}
       <ProjectLinkModal
         open={showLinkModal}
+        mode={linkModalMode}
         initialUrl={initialLinkUrl}
         onClose={() => setShowLinkModal(false)}
-        onImportPackage={handleImportUnpackedPackage}
+        onImportPackage={
+          linkModalMode === 'import'
+            ? handleImportPackageIntoWorkspace
+            : handleImportUnpackedPackage
+        }
       />
 
       {/* Floating Toasts / Errors (Visible across Home & Editor) */}

@@ -22,6 +22,7 @@ import {
   addMediaLayer as indexAddMediaLayer,
   createEmbedSceneGroup as indexCreateEmbedSceneGroup,
   getSceneAtPath as indexGetSceneAtPath,
+  importProjectAsEmbedScene as indexImportProjectAsEmbedScene,
   pasteEffectToLayer as indexPasteEffectToLayer,
   ungroupEmbedScene as indexUngroupEmbedScene,
   updateSceneAtPath as indexUpdateSceneAtPath,
@@ -41,6 +42,7 @@ import {
   findKeyframeIndexNear,
   generateUniqueLayerId,
   getSceneAtPath,
+  importProjectAsEmbedScene,
   pasteEffectToLayer,
   relinkAudioDuration,
   removeEffectFromLayer,
@@ -1684,6 +1686,85 @@ describe('getSceneAtPath and updateSceneAtPath (nested scene navigation)', () =>
     expect(indexCreateEmbedSceneGroup).toBe(createEmbedSceneGroup);
     expect(indexUngroupEmbedScene).toBe(ungroupEmbedScene);
     expect(indexGetSceneAtPath).toBe(getSceneAtPath);
+    expect(indexImportProjectAsEmbedScene).toBe(importProjectAsEmbedScene);
     expect(indexUpdateSceneAtPath).toBe(updateSceneAtPath);
+  });
+
+  it('imports another project as an embedScene pre-comp with collision-free URI & layer ID remapping', () => {
+    const hostXml = `<?xml version="1.0" encoding="UTF-8"?>
+<scene title="Host Comp" width="1080" height="1920" fps="60" totalTime="3000" bgcolor="#ff000000">
+  <media uri="amproj:shared.jpg" filename="host.jpg" type="image/jpeg" width="1080" height="1920" />
+  <shape id="10" label="Host Photo" startTime="0" endTime="3000" fillType="media" fillImage="amproj:shared.jpg">
+    <transform />
+  </shape>
+</scene>`;
+
+    const importedXml = `<?xml version="1.0" encoding="UTF-8"?>
+<scene title="Imported Preset" width="1080" height="1920" fps="30" totalTime="5000" bgcolor="#ff000000">
+  <media uri="amproj:shared.jpg" filename="preset.jpg" type="image/jpeg" width="540" height="960" />
+  <media uri="amproj:song.mp3" filename="song.mp3" type="audio/mpeg" duration="5000" />
+  <nullobj id="10" label="Null Parent" startTime="0" endTime="5000">
+    <transform />
+  </nullobj>
+  <shape id="11" label="Preset Photo" parent="10" startTime="0" endTime="5000" fillType="media" fillImage="amproj:shared.jpg">
+    <transform />
+  </shape>
+  <audio id="12" label="Song" startTime="0" endTime="5000" src="amproj:song.mp3" />
+</scene>`;
+
+    const host = parseProject(hostXml);
+    const imported = parseProject(importedXml);
+
+    const result = importProjectAsEmbedScene(host, imported, {
+      label: 'Imported Preset',
+      startTimeMs: 1000,
+      namespacePrefix: 'imp_test',
+    });
+
+    // Inputs remain untouched
+    expect(host.layers).toHaveLength(1);
+    expect(host.media).toHaveLength(1);
+    expect(imported.media[0]!.uri).toBe('amproj:shared.jpg');
+
+    // Host extended to fit startTime (1000) + imported duration (5000) = 6000
+    expect(result.project.scene.totalTime).toBe(6000);
+    expect(result.project.layers).toHaveLength(2);
+    expect(result.addedMediaCount).toBe(2);
+
+    // Colliding URI was namespaced, non-colliding URI preserved
+    expect(result.uriRemap['amproj:shared.jpg']).toBe('amproj:imp_test/shared.jpg');
+    expect(result.uriRemap['amproj:song.mp3']).toBe('amproj:song.mp3');
+
+    // Host media bin now has all 3 distinct assets (host + 2 imported)
+    expect(result.project.media.map((m) => m.uri)).toEqual([
+      'amproj:shared.jpg',
+      'amproj:imp_test/shared.jpg',
+      'amproj:song.mp3',
+    ]);
+
+    // Embedded layer holds remapped URIs and remapped colliding layer ID '10' with parent link intact
+    const embed = result.project.layers.find((l) => l.id === result.layerId)!;
+    expect(embed.tag).toBe('embedScene');
+    expect(embed.label).toBe('Imported Preset');
+    expect(embed.startTime).toBe(1000);
+    expect(embed.endTime).toBe(6000);
+    expect(embed.nestedScene).toBeDefined();
+
+    const nestedLayers = embed.nestedScene!.layers;
+    const nestedNull = nestedLayers.find((l) => l.label === 'Null Parent')!;
+    const nestedPhoto = nestedLayers.find((l) => l.label === 'Preset Photo')!;
+    const nestedAudio = nestedLayers.find((l) => l.label === 'Song')!;
+
+    expect(nestedNull.id).not.toBe('10');
+    expect(nestedPhoto.parent).toBe(nestedNull.id);
+    expect(nestedPhoto.fillImage).toBe('amproj:imp_test/shared.jpg');
+    expect(nestedAudio.src).toBe('amproj:song.mp3');
+
+    // Round-trips cleanly through XML serializer & parser
+    const roundTripped = parseProject(serializeProject(result.project));
+    expect(roundTripped.media).toHaveLength(3);
+    expect(roundTripped.layers.some((l) => l.tag === 'embedScene' && l.label === 'Imported Preset')).toBe(
+      true,
+    );
   });
 });

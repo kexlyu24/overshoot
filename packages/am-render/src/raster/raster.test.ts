@@ -795,4 +795,77 @@ describe('MediaManager offline video seek and mipmaps', () => {
     expect(generateMipmap).not.toHaveBeenCalled();
     expect(texParams).toContainEqual([fakeGl.TEXTURE_MIN_FILTER, fakeGl.LINEAR]);
   });
+
+  it('clears all previous project media records and WebGL textures cleanly on clear()', () => {
+    const deleteTexture = vi.fn();
+    const fakeGl = {
+      TEXTURE0: 0x84c0,
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      LINEAR_MIPMAP_LINEAR: 0x2703,
+      CLAMP_TO_EDGE: 0x812f,
+      UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
+      UNPACK_FLIP_Y_WEBGL: 0x9240,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      createTexture: () => ({ id: Math.random() }),
+      deleteTexture,
+      activeTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      pixelStorei: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      generateMipmap: vi.fn(),
+    } as unknown as WebGL2RenderingContext;
+
+    const mgr = new MediaManager();
+    mgr.registerProjectMedia([
+      { uri: 'amproj:projectA_1.png', filename: 'a1.png', type: 'image/png', width: 64, height: 64 },
+      { uri: 'amproj:projectA_2.mp4', filename: 'a2.mp4', type: 'video/mp4', width: 128, height: 128 },
+    ]);
+    mgr.linkElement('amproj:projectA_1.png', {} as HTMLImageElement, 'a1.png');
+    mgr.getTextureForUri(fakeGl, 'amproj:projectA_1.png');
+    expect(mgr.getEntries()).toHaveLength(2);
+
+    // Switching projects clears all previous records and frees GPU textures
+    mgr.clear(fakeGl);
+    expect(mgr.getEntries()).toEqual([]);
+    expect(deleteTexture).toHaveBeenCalledTimes(1);
+
+    // Registering Project B contains only Project B media (no leakage from Project A)
+    mgr.registerProjectMedia([
+      { uri: 'amproj:projectB_1.jpg', filename: 'b1.jpg', type: 'image/jpeg', width: 32, height: 32 },
+    ]);
+    expect(mgr.getEntries().map((e) => e.uri)).toEqual(['amproj:projectB_1.jpg']);
+  });
+
+  it('clears decoded audio buffers and waveform caches on AmAudioEngine.clear()', async () => {
+    const engine = new AmAudioEngine();
+    const buf = createMockAudioBuffer([new Float32Array([0.5, -0.5, 0.25, -0.25])], 48000, 1);
+    const originalOffline = (globalThis as Record<string, unknown>).OfflineAudioContext;
+    (globalThis as Record<string, unknown>).OfflineAudioContext = class {
+      decodeAudioData() {
+        return Promise.resolve(buf);
+      }
+    };
+    try {
+      await engine.loadAudioFile('amproj:projA.mp3', new ArrayBuffer(16));
+      expect(engine.getAudioBuffer('amproj:projA.mp3')).toBe(buf);
+      expect(engine.getWaveform('amproj:projA.mp3', 4)).not.toBeNull();
+
+      engine.clear();
+      expect(engine.getAudioBuffer('amproj:projA.mp3')).toBeNull();
+      expect(engine.getWaveform('amproj:projA.mp3', 4)).toBeNull();
+    } finally {
+      if (originalOffline === undefined) {
+        delete (globalThis as Record<string, unknown>).OfflineAudioContext;
+      } else {
+        (globalThis as Record<string, unknown>).OfflineAudioContext = originalOffline;
+      }
+    }
+  });
 });

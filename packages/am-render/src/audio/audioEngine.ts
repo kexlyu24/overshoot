@@ -617,7 +617,11 @@ export class AmAudioEngine {
     return await offlineCtx.startRendering();
   }
 
-  dispose(): void {
+  /**
+   * Stops active playback and clears all decoded audio buffers and waveform caches
+   * for the previous project while keeping the AudioContext alive.
+   */
+  clear(): void {
     this.stopAllSources();
     this.buffers.clear();
     this.pendingRaw.clear();
@@ -625,6 +629,10 @@ export class AmAudioEngine {
     this.decodingPromises.clear();
     this.uriVersions.clear();
     this.waveformCache.clear();
+  }
+
+  dispose(): void {
+    this.clear();
     this.onAudioDecoded = undefined;
     if (this.masterGain) {
       try {
