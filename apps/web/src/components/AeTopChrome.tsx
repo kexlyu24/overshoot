@@ -79,8 +79,11 @@ export interface AeTopChromeProps {
   onPasteEffect: () => void;
   onTogglePlay: () => void;
   ramPreviewBuilding?: boolean;
+  ramPreviewOnPlay?: boolean;
+  onToggleRamPreviewOnPlay?: () => void;
   onRamPreview?: () => void;
   onClearRamCache?: () => void;
+  onClearDiskCache?: () => void;
   onStepFrame: (delta: number) => void;
   onJumpStart: () => void;
   onJumpEnd: () => void;
@@ -177,8 +180,11 @@ export function AeTopChrome({
   onPasteEffect,
   onTogglePlay,
   ramPreviewBuilding = false,
+  ramPreviewOnPlay = false,
+  onToggleRamPreviewOnPlay,
   onRamPreview,
   onClearRamCache,
+  onClearDiskCache,
   onStepFrame,
   onJumpStart,
   onJumpEnd,
@@ -288,7 +294,13 @@ export function AeTopChrome({
       },
       {
         kind: 'item',
-        label: ramPreviewBuilding ? 'Cancel RAM Preview' : 'RAM Preview',
+        label: `RAM Preview on Play: ${ramPreviewOnPlay ? 'On' : 'Off'}`,
+        disabled: !onToggleRamPreviewOnPlay,
+        onClick: () => onToggleRamPreviewOnPlay?.(),
+      },
+      {
+        kind: 'item',
+        label: ramPreviewBuilding ? 'Cancel RAM Preview' : 'RAM Preview from Start',
         shortcut: ramPreviewBuilding ? 'Esc' : 'Numpad 0',
         disabled: !hasProject || !onRamPreview,
         onClick: () => onRamPreview?.(),
@@ -298,6 +310,12 @@ export function AeTopChrome({
         label: 'Purge RAM Cache',
         disabled: !hasProject || !onClearRamCache,
         onClick: () => onClearRamCache?.(),
+      },
+      {
+        kind: 'item',
+        label: 'Purge Disk Cache',
+        disabled: !onClearDiskCache,
+        onClick: () => onClearDiskCache?.(),
       },
       {
         kind: 'item',

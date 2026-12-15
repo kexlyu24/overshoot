@@ -22,6 +22,7 @@ import {
   VolumeMuteIcon,
 } from './AeIcons.js';
 import {
+  DISK_CACHE_BUDGET_OPTIONS_GB,
   RAM_PREVIEW_BUDGET_OPTIONS_MB,
   type RamPreviewResolution,
   type RamPreviewSettings,
@@ -72,8 +73,10 @@ export interface AeRightDockProps {
 export interface RamPreviewPanelProps {
   status: RamPreviewStatus | null;
   settings: RamPreviewSettings;
-  onStart: () => void;
+  /** null while still checking, false when the browser has no usable OPFS. */
+  diskSupported: boolean | null;
   onClear: () => void;
+  onClearDisk: () => void;
   onChangeSettings: (patch: Partial<RamPreviewSettings>) => void;
 }
 
@@ -363,25 +366,32 @@ export function AeRightDock({
 
             {ramPreview && (() => {
               const { status, settings } = ramPreview;
-              const building = Boolean(status?.building);
+              const building = status?.building === 'ram';
+              const idleBuilding = status?.building === 'idle';
               const cached = status?.cachedFrames ?? 0;
+              const onDisk = status?.diskFrames ?? 0;
               const total = status?.totalFrames ?? 0;
               const pct = total > 0 ? Math.min(100, (cached / total) * 100) : 0;
+              const diskPct = total > 0 ? Math.min(100, (onDisk / total) * 100) : 0;
+              const mb = (bytes: number | undefined) => Math.round((bytes ?? 0) / (1024 * 1024));
+              const diskUnsupported = ramPreview.diskSupported === false;
               return (
                 <>
                   <div className="ae-preview-row" style={{ flexWrap: 'wrap', rowGap: 4 }}>
                     <button
                       type="button"
-                      className={`ae-ram-btn ${building ? 'is-building' : ''}`}
-                      disabled={!project}
-                      onClick={ramPreview.onStart}
+                      className={`ae-ram-btn ${settings.cacheBeforePlayback ? '' : 'is-off'}`}
+                      aria-pressed={settings.cacheBeforePlayback}
+                      onClick={() =>
+                        ramPreview.onChangeSettings({ cacheBeforePlayback: !settings.cacheBeforePlayback })
+                      }
                       title={
-                        building
-                          ? 'Cancel RAM Preview (Esc)'
-                          : 'Render every frame into memory, then play it in real time (Numpad 0)'
+                        settings.cacheBeforePlayback
+                          ? 'RAM Preview on: Play caches frames into memory first, then plays them in real time'
+                          : 'RAM Preview off: Play renders frames live'
                       }
                     >
-                      {building ? 'Cancel' : 'RAM Preview'}
+                      RAM Preview: {settings.cacheBeforePlayback ? 'On' : 'Off'}
                     </button>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       <select
@@ -408,17 +418,18 @@ export function AeRightDock({
                         title="Maximum memory the RAM preview cache may use"
                         onChange={(e) => ramPreview.onChangeSettings({ budgetMb: Number(e.target.value) })}
                       >
-                        {RAM_PREVIEW_BUDGET_OPTIONS_MB.map((mb) => (
-                          <option key={mb} value={mb}>
-                            {formatBudget(mb)}
+                        {RAM_PREVIEW_BUDGET_OPTIONS_MB.map((option) => (
+                          <option key={option} value={option}>
+                            {formatBudget(option)}
                           </option>
                         ))}
                       </select>
                     </div>
                   </div>
                   <div className="ae-preview-row">
+                    <span className="ae-ram-label">RAM</span>
                     <span
-                      className={`ae-ram-meter ${building ? 'is-building' : ''}`}
+                      className={`ae-ram-meter ${building || idleBuilding ? 'is-building' : ''}`}
                       role="progressbar"
                       aria-label="Cached frames"
                       aria-valuemin={0}
@@ -428,7 +439,7 @@ export function AeRightDock({
                       <span style={{ width: `${pct}%` }} />
                     </span>
                     <span className="wm-mono" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
-                      {cached}/{total} · {Math.round((status?.usedBytes ?? 0) / (1024 * 1024))} MB
+                      {cached}/{total} · {mb(status?.usedBytes)} MB
                     </span>
                     <button
                       type="button"
@@ -440,6 +451,67 @@ export function AeRightDock({
                     >
                       <TrashIcon size={12} />
                     </button>
+                  </div>
+                  <div className="ae-preview-row" style={{ flexWrap: 'wrap', rowGap: 4 }}>
+                    <label
+                      className="ae-ram-check"
+                      title={
+                        diskUnsupported
+                          ? 'This browser cannot store files for the disk cache'
+                          : 'Keep compressed frames on disk so they survive reloads'
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={settings.diskEnabled && !diskUnsupported}
+                        disabled={diskUnsupported}
+                        onChange={(e) => ramPreview.onChangeSettings({ diskEnabled: e.target.checked })}
+                      />
+                      Disk
+                    </label>
+                    <span className="ae-ram-meter is-disk" aria-label="Frames on disk" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={onDisk}>
+                      <span style={{ width: `${diskPct}%` }} />
+                    </span>
+                    <span className="wm-mono" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
+                      {diskUnsupported ? 'n/a' : `${onDisk} · ${mb(status?.diskUsedBytes)} MB`}
+                    </span>
+                    <select
+                      className="wm-speed-select"
+                      style={{ height: 22 }}
+                      value={settings.diskBudgetGb}
+                      disabled={!settings.diskEnabled || diskUnsupported}
+                      aria-label="Disk cache limit"
+                      title="Maximum disk space the preview cache may use"
+                      onChange={(e) => ramPreview.onChangeSettings({ diskBudgetGb: Number(e.target.value) })}
+                    >
+                      {DISK_CACHE_BUDGET_OPTIONS_GB.map((gb) => (
+                        <option key={gb} value={gb}>
+                          {gb} GB
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="wm-icon-btn"
+                      disabled={diskUnsupported || (status?.diskUsedBytes ?? 0) === 0}
+                      onClick={ramPreview.onClearDisk}
+                      title="Purge disk cache (all compositions)"
+                      aria-label="Purge disk cache"
+                    >
+                      <TrashIcon size={12} />
+                    </button>
+                  </div>
+                  <div className="ae-preview-row">
+                    <label className="ae-ram-check" title="Cache frames in the background when the editor is idle">
+                      <input
+                        type="checkbox"
+                        checked={settings.idleCache}
+                        onChange={(e) => ramPreview.onChangeSettings({ idleCache: e.target.checked })}
+                      />
+                      Cache when idle
+                    </label>
+                    {building && <span className="ae-ram-idle">Caching for playback… (Esc cancels)</span>}
+                    {idleBuilding && <span className="ae-ram-idle">Caching…</span>}
                   </div>
                 </>
               );

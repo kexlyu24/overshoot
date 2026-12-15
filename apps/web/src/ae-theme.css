@@ -1013,6 +1013,16 @@ textarea {
   color: #f0c08f;
 }
 
+.ae-ram-btn.is-off {
+  border-color: #3a3a3a;
+  background: #1f1f1f;
+  color: var(--text-secondary);
+}
+
+.ae-ram-btn.is-off:hover:not(:disabled) {
+  background: #2a2a2a;
+}
+
 .ae-ram-btn:disabled {
   opacity: 0.45;
   cursor: default;
@@ -1036,6 +1046,37 @@ textarea {
 
 .ae-ram-meter.is-building > span {
   background: #e0a85a;
+}
+
+/* Disk cache: blue, like After Effects */
+.ae-ram-meter.is-disk > span {
+  background: #4a8fe0;
+}
+
+.ae-ram-label {
+  width: 30px;
+  flex: none;
+  font-size: 10.5px;
+}
+
+.ae-ram-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-width: 30px;
+  font-size: 10.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ae-ram-check input {
+  margin: 0;
+}
+
+.ae-ram-idle {
+  font-size: 10.5px;
+  color: #e0a85a;
 }
 
 .ae-info-grid {

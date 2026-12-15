@@ -68,6 +68,8 @@ export interface TimelineBarProps {
   waveformRevision?: number;
   /** RAM-preview-cached `[startMs, endMs]` runs, drawn as a green bar on the ruler. */
   ramCachedRanges?: ReadonlyArray<readonly [number, number]>;
+  /** Frames cached only on disk, drawn as a blue bar. */
+  diskCachedRanges?: ReadonlyArray<readonly [number, number]>;
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2] as const;
@@ -336,6 +338,7 @@ export function TimelineBar({
   getAudioWaveform,
   waveformRevision,
   ramCachedRanges,
+  diskCachedRanges,
 }: TimelineBarProps) {
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -1114,6 +1117,19 @@ export function TimelineBar({
                     )}
                   </div>
                 ))}
+
+                {totalTime > 0 &&
+                  diskCachedRanges?.map(([startMs, endMs]) => (
+                    <span
+                      key={`disk-${startMs}`}
+                      className="wm-ram-cache-seg is-disk"
+                      aria-hidden="true"
+                      style={{
+                        left: `${Math.max(0, (startMs / totalTime) * 100)}%`,
+                        width: `${Math.max(0, ((Math.min(endMs, totalTime) - startMs) / totalTime) * 100)}%`,
+                      }}
+                    />
+                  ))}
 
                 {totalTime > 0 &&
                   ramCachedRanges?.map(([startMs, endMs]) => (

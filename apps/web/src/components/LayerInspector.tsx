@@ -598,13 +598,9 @@ function NumericInput({
   ariaLabel,
 }: NumericInputProps) {
   const [focused, setFocused] = useState(false);
+  // Only used while focused (onFocus seeds it); unfocused, the input shows `value` directly, so
+  // animated values don't trigger an extra re-render per playback frame.
   const [text, setText] = useState(() => formatNum(value, digits));
-
-  useEffect(() => {
-    if (!focused) {
-      setText(formatNum(value, digits));
-    }
-  }, [value, digits, focused]);
 
   const commit = (raw: string) => {
     const parsed = Number.parseFloat(raw.trim());
