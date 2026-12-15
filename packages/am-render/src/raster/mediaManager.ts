@@ -29,8 +29,12 @@ interface InternalMediaRecord {
   texture: WebGLTexture | null;
   textureDirty: boolean;
   lastVideoTime: number;
+  lastUsedFrame?: number;
   cleanupVideoListeners?: () => void;
 }
+
+// While playing, videos run on their own clock; only seek when they drift this far from the playhead.
+const PLAYBACK_DRIFT_SEC = 0.25;
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i;
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|mkv|ogv|3gp)$/i;
@@ -229,9 +233,45 @@ export class MediaManager {
   private gl: WebGL2RenderingContext | null = null;
   private onMediaFrameReady?: () => void;
   private suppressFrameReadyCallback = false;
+  private playing = false;
+  private playbackRate = 1;
+  private frameId = 0;
 
   constructor(private readonly options?: MediaManagerOptions) {
     this.onMediaFrameReady = options?.onMediaFrameReady;
+  }
+
+  /**
+   * Switches videos between real-time playback (element plays, occasional drift seeks)
+   * and scrub/export mode (element paused, exact seek per frame).
+   */
+  setPlayback(playing: boolean, playbackRate = 1): void {
+    this.playing = playing;
+    this.playbackRate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+    if (!playing) this.pauseVideos(() => true);
+  }
+
+  beginFrame(): void {
+    this.frameId += 1;
+  }
+
+  /** Pauses playing videos that no active layer sampled this frame. */
+  endFrame(): void {
+    if (this.playing) this.pauseVideos((rec) => rec.lastUsedFrame !== this.frameId);
+  }
+
+  private pauseVideos(shouldPause: (rec: InternalMediaRecord) => boolean): void {
+    for (const rec of this.records.values()) {
+      const el = rec.element;
+      if (
+        typeof HTMLVideoElement !== 'undefined' &&
+        el instanceof HTMLVideoElement &&
+        !el.paused &&
+        shouldPause(rec)
+      ) {
+        el.pause();
+      }
+    }
   }
 
   setSuppressFrameReadyCallback(suppress: boolean): void {
@@ -587,6 +627,7 @@ export class MediaManager {
     gl: WebGL2RenderingContext,
     uri: string,
     videoTimeMs?: number,
+    videoSpeed = 1,
   ): MediaTextureResult | null {
     if (!uri) return null;
     this.gl = gl;
@@ -595,11 +636,27 @@ export class MediaManager {
     const el = rec.element;
 
     if (el && typeof HTMLVideoElement !== 'undefined' && el instanceof HTMLVideoElement) {
+      rec.lastUsedFrame = this.frameId;
       if (videoTimeMs !== undefined && Number.isFinite(videoTimeMs)) {
         const rawSec = Math.max(0, videoTimeMs / 1000);
         const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : Infinity;
         const targetSec = Math.min(rawSec, Math.max(0, dur - 0.001));
-        if (!el.seeking && Math.abs(el.currentTime - targetSec) > 0.015) {
+        if (this.playing) {
+          const rate = this.playbackRate * (Number.isFinite(videoSpeed) && videoSpeed > 0 ? videoSpeed : 1);
+          if (el.playbackRate !== rate) el.playbackRate = rate;
+          if (!el.seeking && Math.abs(el.currentTime - targetSec) > PLAYBACK_DRIFT_SEC) {
+            try {
+              el.currentTime = targetSec;
+            } catch {
+              // ignore seek error before metadata ready
+            }
+          }
+          if (el.paused && targetSec < dur - 0.05) {
+            void el.play().catch(() => {});
+          } else if (!el.paused && targetSec >= dur - 0.05) {
+            el.pause();
+          }
+        } else if (!el.seeking && Math.abs(el.currentTime - targetSec) > 0.015) {
           try {
             el.currentTime = targetSec;
           } catch {

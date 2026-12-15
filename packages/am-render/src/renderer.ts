@@ -817,6 +817,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   syncAudio(timeMs: number, playing: boolean, playbackRate = 1): void {
+    this.mediaManager.setPlayback(playing, playbackRate);
     if (!this.project) {
       this.audioEngine.sync([], timeMs, false, playbackRate);
       return;
@@ -860,6 +861,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
   async prepareFrame(timeMs: number): Promise<void> {
     if (!this.project || this.disposed) return;
+    // Offline export needs exact per-frame seeks, never free-running playback.
+    this.mediaManager.setPlayback(false);
 
     const videoSeeks = new Map<string, number>();
 
@@ -993,6 +996,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       this.resize(renderW, renderH);
     }
 
+    this.mediaManager.beginFrame();
     const sceneResult = this.renderSceneToFbo(
       project,
       timeMs,
@@ -1002,6 +1006,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       missingSet,
       0,
     );
+    this.mediaManager.endFrame();
 
     // Present composition FBO to default canvas framebuffer (cropping overdraw margins if active)
     const gl = this.gl;
@@ -2020,7 +2025,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       const speed = layer.speed ?? 1;
       const inTime = layer.inTime ?? 0;
       const videoTimeMs = Math.max(0, (timeMs - layer.startTime) * speed + inTime);
-      const mediaTex = this.mediaManager.getTextureForUri(gl, mediaUri, videoTimeMs);
+      const mediaTex = this.mediaManager.getTextureForUri(gl, mediaUri, videoTimeMs, speed);
       if (!mediaTex) return null;
 
       const cropMode = layer.mediaFillMode ?? 'fill';

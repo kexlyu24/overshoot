@@ -7,6 +7,9 @@ Format mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+- Playback video di editor tidak lagi patah-patah: saat Play, elemen `<video>` kini diputar sungguhan (mengikuti Speed timeline × speed layer) dan hanya di-seek bila meleset > 0,25 detik, alih-alih di-seek setiap frame. Video di-pause otomatis saat Pause atau saat layernya tidak aktif; scrub dan export MP4 tetap seek tepat per frame (`MediaManager.setPlayback/beginFrame/endFrame`, `WebGL2SceneRenderer.syncAudio/prepareFrame`).
+
 ### Documentation
 - Menambahkan [HANDOFF.md](HANDOFF.md) sebagai dokumen serah terima teknis lengkap bagi developer maupun AI agent (snapshot status, peta file kritis, invarian/gotchas, infrastruktur produksi, dan backlog Fase 9).
 - Menambahkan [CHANGELOG.md](CHANGELOG.md) untuk mencatat kronologi lengkap fitur, perbaikan bug, peningkatan render engine, dan kontribusi sejak awal proyek.
