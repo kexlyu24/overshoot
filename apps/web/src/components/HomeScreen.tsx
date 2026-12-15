@@ -19,6 +19,7 @@ import {
   FontIcon,
   GridIcon,
   HomeIcon,
+  LinkIcon,
   ListIcon,
   PlusIcon,
   SearchIcon,
@@ -48,6 +49,7 @@ export interface HomeScreenProps {
   effectCount: number;
   onCreateProject: (opts: NewCompPresetOptions) => void;
   onOpenXmlFile: (file: File) => void;
+  onOpenFromLink: () => void;
   onLoadLocalSample: () => void;
   onOpenSavedProject: (record: SavedProjectRecord) => void | Promise<void>;
   onDuplicateSavedProject: (record: SavedProjectRecord) => void | Promise<void>;
@@ -152,6 +154,7 @@ export function HomeScreen({
   effectCount,
   onCreateProject,
   onOpenXmlFile,
+  onOpenFromLink,
   onLoadLocalSample,
   onOpenSavedProject,
   onDuplicateSavedProject,
@@ -249,9 +252,9 @@ export function HomeScreen({
     dragDepthRef.current = 0;
     setIsDraggingXml(false);
     const files = Array.from(e.dataTransfer.files ?? []);
-    const xmlFile = files.find((f) => f.name.toLowerCase().endsWith('.xml'));
-    if (xmlFile) {
-      onOpenXmlFile(xmlFile);
+    const projectFile = files.find((f) => /\.(xml|amproj|absproj|zip)$/i.test(f.name));
+    if (projectFile) {
+      onOpenXmlFile(projectFile);
       return;
     }
     const fontFiles = files.filter((f) => /\.(ttf|otf|woff2?|ttc)$/i.test(f.name));
@@ -289,7 +292,7 @@ export function HomeScreen({
       <input
         ref={xmlInputRef}
         type="file"
-        accept=".xml,text/xml,application/xml"
+        accept=".xml,.amproj,.absproj,.zip,text/xml,application/xml,application/zip,application/octet-stream"
         className="wm-hidden-input"
         onChange={handleXmlInputChange}
       />
@@ -336,7 +339,15 @@ export function HomeScreen({
               onClick={() => xmlInputRef.current?.click()}
             >
               <FolderXmlIcon size={14} />
-              Open XML Project…
+              Open Project (.xml / .amproj)…
+            </button>
+            <button
+              type="button"
+              className="ae-home-secondary-btn"
+              onClick={onOpenFromLink}
+            >
+              <LinkIcon size={14} />
+              Open from Link / QR…
             </button>
           </div>
 
@@ -420,8 +431,9 @@ export function HomeScreen({
               <div>
                 <h1>Welcome to Overshoot</h1>
                 <p>
-                  Open an Alight Motion <span className="wm-mono">.xml</span> project, resume a
-                  recent composition, or start fresh with WebGL 2 effects.
+                  Open an Alight Motion <span className="wm-mono">.xml</span> /{' '}
+                  <span className="wm-mono">.amproj</span> project or share link, resume a recent
+                  composition, or start fresh with WebGL 2 effects.
                 </p>
               </div>
 
@@ -540,9 +552,9 @@ export function HomeScreen({
                   <CompIcon size={26} />
                   <h3>No recent projects saved yet</h3>
                   <p>
-                    Drag and drop an Alight Motion <span className="wm-mono">.xml</span> file
-                    anywhere on this window, pick a composition preset above, or open the local
-                    sample to get started. Projects auto-save locally in IndexedDB.
+                    Drag and drop an Alight Motion <span className="wm-mono">.xml</span> or{' '}
+                    <span className="wm-mono">.amproj</span> package anywhere on this window, open a
+                    share link, or pick a composition preset above to get started.
                   </p>
                 </div>
               ) : filteredProjects.length === 0 ? (
@@ -1003,8 +1015,8 @@ export function HomeScreen({
 
       {isDraggingXml && (
         <div className="ae-home-drop-banner">
-          <strong>Drop Alight Motion XML or Font Files</strong>
-          <span>.xml opens directly in the workspace · .ttf / .otf / .woff2 installs to Fonts</span>
+          <strong>Drop Alight Motion XML, .amproj Package, or Font Files</strong>
+          <span>.xml / .amproj / .zip opens with auto-relinked media · .ttf / .otf / .woff2 installs to Fonts</span>
         </div>
       )}
     </div>

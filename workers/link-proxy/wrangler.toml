@@ -1,0 +1,8 @@
+name = "overshoot-link-proxy"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Restrict to your GitHub Pages / custom domain in production, e.g.:
+# ALLOWED_ORIGINS = "https://kexlyu24.github.io,http://localhost:5173"
+ALLOWED_ORIGINS = "*"

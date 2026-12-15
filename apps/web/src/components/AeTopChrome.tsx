@@ -54,6 +54,7 @@ export interface AeTopChromeProps {
   onOpenHelp: () => void;
   onCreateBlankProject: () => void;
   onTriggerOpenXml: () => void;
+  onOpenFromLink: () => void;
   onTriggerImportMedia: () => void;
   onLoadLocalSample: () => void;
   onSaveProjectNow: () => void;
@@ -146,6 +147,7 @@ export function AeTopChrome({
   onOpenHelp,
   onCreateBlankProject,
   onTriggerOpenXml,
+  onOpenFromLink,
   onTriggerImportMedia,
   onLoadLocalSample,
   onSaveProjectNow,
@@ -226,7 +228,8 @@ export function AeTopChrome({
       { kind: 'item', label: 'Home Screen', onClick: onOpenHome },
       { kind: 'sep' },
       { kind: 'item', label: 'New Composition', onClick: onCreateBlankProject },
-      { kind: 'item', label: 'Open XML Project…', onClick: onTriggerOpenXml },
+      { kind: 'item', label: 'Open Project (.xml / .amproj)…', onClick: onTriggerOpenXml },
+      { kind: 'item', label: 'Open from Link / QR…', onClick: onOpenFromLink },
       ...(hasLocalSample
         ? [
             {
@@ -657,10 +660,20 @@ export function AeTopChrome({
             type="button"
             className="ae-tool-label-btn"
             onClick={onTriggerOpenXml}
-            title="Open an Alight Motion XML project file"
+            title="Open an Alight Motion XML or .amproj project file"
           >
             <FolderXmlIcon size={13} />
-            <span>Open XML</span>
+            <span>Open File</span>
+          </button>
+
+          <button
+            type="button"
+            className="ae-tool-label-btn"
+            onClick={onOpenFromLink}
+            title="Open project from Alight Motion share link, direct URL, or QR code"
+          >
+            <LinkIcon size={13} />
+            <span>Open Link</span>
           </button>
 
           {hasProject && (

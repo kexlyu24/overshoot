@@ -524,3 +524,14 @@ export function CurveIcon(props: IconProps) {
     </BaseIcon>
   );
 }
+
+export function QrCodeIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="2.2" y="2.2" width="4.4" height="4.4" rx="0.6" />
+      <rect x="9.4" y="2.2" width="4.4" height="4.4" rx="0.6" />
+      <rect x="2.2" y="9.4" width="4.4" height="4.4" rx="0.6" />
+      <path d="M9.4 9.4h1.6v1.6H9.4zM12.2 9.4h1.6v1.6h-1.6zM9.4 12.2h1.6v1.6H9.4zM12.2 12.2h1.6v1.6h-1.6z" />
+    </BaseIcon>
+  );
+}

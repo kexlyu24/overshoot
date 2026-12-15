@@ -12,6 +12,8 @@
   "dependencies": {
     "@web-motion/am-core": "0.1.0",
     "@web-motion/am-render": "0.1.0",
+    "fflate": "^0.8.4",
+    "jsqr": "^1.4.0",
     "mp4-muxer": "^5.2.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
