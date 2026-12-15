@@ -83,6 +83,12 @@ import { CurveEditorModal } from './components/CurveEditorModal.js';
 import { AddEffectModal } from './components/AddEffectModal.js';
 import { SceneSettingsModal } from './components/SceneSettingsModal.js';
 import { ProjectLibraryModal } from './components/ProjectLibraryModal.js';
+import { ProjectLinkModal } from './components/ProjectLinkModal.js';
+import { extractProjectLinkFromText, parseProjectLink } from './import/projectLink.js';
+import {
+  unpackProjectPayload,
+  type UnpackedProjectPackage,
+} from './import/projectPackage.js';
 import {
   deleteCustomFont,
   deleteSavedProject,
@@ -369,6 +375,8 @@ export function App() {
   const [showExportPanel, setShowExportPanel] = useState<boolean>(false);
   const [showSceneSettings, setShowSceneSettings] = useState<boolean>(false);
   const [showLibraryModal, setShowLibraryModal] = useState<boolean>(false);
+  const [showLinkModal, setShowLinkModal] = useState<boolean>(false);
+  const [initialLinkUrl, setInitialLinkUrl] = useState<string>('');
   const [addEffectLayerId, setAddEffectLayerId] = useState<string | null>(null);
   const [curveTarget, setCurveTarget] = useState<CurveEditorTarget | null>(null);
   const [scenePath, setScenePath] = useState<string[]>([]);
@@ -699,7 +707,7 @@ export function App() {
   }, [project, hasEdits, persistCurrentProjectToLibrary]);
 
   const loadXmlText = useCallback(
-    (xmlText: string, sourceName: string, libraryId?: string) => {
+    (xmlText: string, sourceName: string, libraryId?: string, opts?: { silent?: boolean }): string | null => {
       try {
         const parsed = normalizeParsedProject(parseProject(xmlText));
         const renderer = rendererRef.current;
@@ -747,24 +755,143 @@ export function App() {
         syncMediaAssetsFromRenderer(parsed);
         setViewMode('editor');
         setFocusedPanel('comp');
-        showToast(
-          `Loaded "${parsed.scene.title || sourceName}" (${parsed.layers.length} layers, ${parsed.media.length} media)`,
-        );
+        if (!opts?.silent) {
+          showToast(
+            `Loaded "${parsed.scene.title || sourceName}" (${parsed.layers.length} layers, ${parsed.media.length} media)`,
+          );
+        }
+        return resolvedId;
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : String(err));
+        return null;
       }
     },
     [checkerboard, muted, showToast, syncMediaAssetsFromRenderer],
   );
 
+  const handleImportUnpackedPackage = useCallback(
+    async (pkg: UnpackedProjectPackage, sceneIndex = 0) => {
+      const scene = pkg.scenes[sceneIndex] ?? pkg.scenes[0];
+      if (!scene) {
+        setErrorMessage('No valid scene found in package.');
+        return;
+      }
+
+      const projId = loadXmlText(scene.xml, scene.fileName, undefined, { silent: true });
+      if (!projId) return;
+
+      const renderer = rendererRef.current;
+
+      // Register bundled fonts (if any) into renderer & IndexedDB library
+      let installedFonts = 0;
+      if (pkg.fonts.length > 0) {
+        for (const font of pkg.fonts) {
+          try {
+            const fontFile = new File([font.data], font.fileName, { type: 'application/octet-stream' });
+            const saved = await saveCustomFont(fontFile);
+            if (renderer) {
+              await renderer.registerImportedFont(saved.fileName, saved.data);
+            }
+            installedFonts += 1;
+          } catch {
+            // Skip invalid/duplicate font entries gracefully
+          }
+        }
+        if (installedFonts > 0) {
+          try {
+            setSavedFonts(await listCustomFonts());
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      // Auto-relink all media files extracted from the package
+      let relinkedCount = 0;
+      if (renderer && scene.linkedMedia.length > 0) {
+        for (const media of scene.linkedMedia) {
+          try {
+            const entry = await renderer.linkMediaFile(media.uri, media.blob, media.fileName);
+            if (activeLibraryIdRef.current !== projId) return;
+            const root = projectRef.current;
+            if (root && entry.kind === 'audio' && entry.durationMs) {
+              const adjusted = relinkAudioDuration(root, entry.uri, entry.durationMs, media.fileName);
+              if (adjusted !== root) {
+                projectRef.current = adjusted;
+                activeProjectRef.current = adjusted;
+                setProject(adjusted);
+                renderer.updateProject(adjusted);
+              }
+            }
+            mediaFallbackMapRef.current.set(media.uri, {
+              ...entry,
+              status: 'linked',
+              fileName: media.fileName,
+            });
+            void saveProjectMediaBlob(projId, media.uri, media.fileName, media.blob).catch(() => {});
+            relinkedCount += 1;
+          } catch {
+            // Keep unlinked entry as missing so user can manually relink if needed
+          }
+        }
+      }
+
+      if (activeLibraryIdRef.current !== projId) return;
+
+      if (projectRef.current) {
+        syncMediaAssetsFromRenderer(projectRef.current);
+        renderAtTime(0, false);
+        void persistCurrentProjectToLibrary({ silent: true });
+      }
+
+      const parts = [`${scene.layerCount} layers`];
+      if (scene.mediaCount > 0) {
+        parts.push(
+          relinkedCount > 0
+            ? `${relinkedCount}/${scene.mediaCount} media auto-relinked`
+            : `${scene.mediaCount} media`,
+        );
+      }
+      if (installedFonts > 0) {
+        parts.push(`${installedFonts} font${installedFonts > 1 ? 's' : ''}`);
+      }
+      showToast(`Loaded "${scene.title}" (${parts.join(' · ')})`);
+    },
+    [loadXmlText, persistCurrentProjectToLibrary, renderAtTime, showToast, syncMediaAssetsFromRenderer],
+  );
+
+  // Support shareable ?open=<project-url> launch query parameter
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const openParam = params.get('open') || params.get('url');
+    if (!openParam) return;
+    const parsed = parseProjectLink(openParam) ?? (extractProjectLinkFromText(openParam) ? parseProjectLink(extractProjectLinkFromText(openParam)!) : null);
+    if (!parsed) return;
+    setInitialLinkUrl(parsed.toString());
+    setShowLinkModal(true);
+    try {
+      params.delete('open');
+      params.delete('url');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
   const handleOpenXmlFile = useCallback(
     (file: File) => {
       void file
-        .text()
-        .then((text) => loadXmlText(text, file.name))
+        .arrayBuffer()
+        .then((buf) => {
+          const pkg = unpackProjectPayload(new Uint8Array(buf), file.name);
+          return handleImportUnpackedPackage(pkg, 0);
+        })
         .catch((err) => setErrorMessage(err instanceof Error ? err.message : String(err)));
     },
-    [loadXmlText],
+    [handleImportUnpackedPackage],
   );
 
   const handleXmlInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -2041,7 +2168,7 @@ export function App() {
       <input
         ref={xmlInputRef}
         type="file"
-        accept=".xml,text/xml,application/xml"
+        accept=".xml,.amproj,.absproj,.zip,text/xml,application/xml,application/zip,application/octet-stream"
         className="wm-hidden-input"
         onChange={handleXmlInputChange}
       />
@@ -2069,6 +2196,10 @@ export function App() {
           effectCount={visibleEffectCount}
           onCreateProject={handleCreateBlankProject}
           onOpenXmlFile={handleOpenXmlFile}
+          onOpenFromLink={() => {
+            setInitialLinkUrl('');
+            setShowLinkModal(true);
+          }}
           onLoadLocalSample={() => void handleLoadLocalSample()}
           onOpenSavedProject={handleOpenSavedProject}
           onDuplicateSavedProject={handleDuplicateSavedProject}
@@ -2111,6 +2242,10 @@ export function App() {
           onOpenHelp={() => setShowHelpModal(true)}
           onCreateBlankProject={() => handleCreateBlankProject()}
           onTriggerOpenXml={() => xmlInputRef.current?.click()}
+          onOpenFromLink={() => {
+            setInitialLinkUrl('');
+            setShowLinkModal(true);
+          }}
           onTriggerImportMedia={() => topMediaInputRef.current?.click()}
           onLoadLocalSample={() => void handleLoadLocalSample()}
           onSaveProjectNow={() => void persistCurrentProjectToLibrary({ silent: false })}
@@ -2533,6 +2668,14 @@ export function App() {
           </div>
         )}
       </div>
+
+      {/* Open Project from Link / QR Modal (Rendered above both Home Screen & Editor Workspace) */}
+      <ProjectLinkModal
+        open={showLinkModal}
+        initialUrl={initialLinkUrl}
+        onClose={() => setShowLinkModal(false)}
+        onImportPackage={handleImportUnpackedPackage}
+      />
 
       {/* Floating Toasts / Errors (Visible across Home & Editor) */}
       {(errorMessage || toastMessage) && (
