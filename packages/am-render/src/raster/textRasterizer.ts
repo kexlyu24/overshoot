@@ -559,6 +559,8 @@ interface CachedTextTexture {
   pixelHeight: number;
 }
 
+const MAX_TEXT_CACHE_BYTES = 128 * 1024 * 1024;
+
 interface TextComponentRun {
   text: string;
   x: number;
@@ -639,6 +641,7 @@ export class TextRasterizer {
   private scratchCanvas: HTMLCanvasElement | null = null;
   private scratchTexture: WebGLTexture | null = null;
   private cache = new Map<string, CachedTextTexture>();
+  private cacheBytes = 0;
 
   constructor(
     glOrOptions?:
@@ -1104,12 +1107,20 @@ export class TextRasterizer {
         pixelHeight: rendered.canvas.height,
       };
       this.cache.set(fullKey, entry);
-      while (this.cache.size > this.maxCacheEntries) {
+      this.cacheBytes += entry.pixelWidth * entry.pixelHeight * 4;
+      // Keys include the resolution scale, so an animated scale adds a new entry per step: bound by bytes too.
+      while (
+        this.cache.size > 1 &&
+        (this.cache.size > this.maxCacheEntries || this.cacheBytes > MAX_TEXT_CACHE_BYTES)
+      ) {
         const oldestKey = this.cache.keys().next().value;
         if (oldestKey === undefined) break;
         const oldest = this.cache.get(oldestKey);
         this.cache.delete(oldestKey);
-        if (oldest) gl.deleteTexture(oldest.texture);
+        if (oldest) {
+          this.cacheBytes -= oldest.pixelWidth * oldest.pixelHeight * 4;
+          gl.deleteTexture(oldest.texture);
+        }
       }
       return entry;
     }
@@ -1139,6 +1150,7 @@ export class TextRasterizer {
       }
     }
     this.cache.clear();
+    this.cacheBytes = 0;
   }
 
   dispose(glOverride?: WebGL2RenderingContext): void {

@@ -213,6 +213,45 @@ describe('catalog, fboPool, crop geometry, edge decorations, and sandbox primiti
     expect(deletedFbos).toHaveLength(2);
   });
 
+  it('frees idle FBOs of sizes that are not reused within a few frames', () => {
+    let texId = 0;
+    const deleted = new Set<unknown>();
+    const mockGl = {
+      MAX_TEXTURE_SIZE: 0x0d33,
+      FRAMEBUFFER_COMPLETE: 0x8cd5,
+      getParameter: (p: number) => (p === 0x0d33 ? 8192 : null),
+      createTexture: () => ({ id: ++texId }),
+      createFramebuffer: () => ({}),
+      bindTexture: () => {},
+      texParameteri: () => {},
+      texImage2D: () => {},
+      bindFramebuffer: () => {},
+      framebufferTexture2D: () => {},
+      checkFramebufferStatus: () => 0x8cd5,
+      deleteTexture: (t: unknown) => deleted.add(t),
+      deleteFramebuffer: () => {},
+    } as unknown as WebGL2RenderingContext;
+
+    const pool = new FboPool(mockGl, 4096);
+    // Animated pre-comp: the nested FBO grows by 2 px every frame, plus a steady comp FBO
+    const created: unknown[] = [];
+    for (let frame = 0; frame < 100; frame++) {
+      const comp = pool.acquire(1080, 1920);
+      const nested = pool.acquire(1080 + frame * 2, 1920 + frame * 2);
+      created.push(nested.texture);
+      pool.release(nested);
+      pool.release(comp);
+      pool.endFrame();
+    }
+    // Stale sizes are freed; only the last few frames' nested FBOs stay idle
+    const stillAlive = created.filter((t) => !deleted.has(t));
+    expect(stillAlive.length).toBeLessThanOrEqual(3);
+    // The size reused every frame is never recreated
+    expect(texId).toBe(1 + 100);
+    const comp = pool.acquire(1080, 1920);
+    expect(deleted.has(comp.texture)).toBe(false);
+  });
+
   it('computes exact stretch / fill / fit crop quads (F/TQ.java)', () => {
     const bounds = { left: 0, top: 0, right: 100, bottom: 100 };
     const stretch = computeCropQuad(bounds, 'stretch', 2.0);
