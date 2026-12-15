@@ -687,9 +687,11 @@ export class MediaManager {
   }
 
   /**
-   * Frees all WebGL textures, pauses videos, and revokes created object URLs.
+   * Clears all registered media assets for the previous project, freeing WebGL
+   * textures, pausing video elements, and revoking object URLs while keeping
+   * the WebGL2 context binding intact for the next project.
    */
-  dispose(glOverride?: WebGL2RenderingContext): void {
+  clear(glOverride?: WebGL2RenderingContext): void {
     const gl = glOverride ?? this.gl;
     for (const rec of this.records.values()) {
       if (gl && rec.texture) {
@@ -703,6 +705,13 @@ export class MediaManager {
       rec.arrayBuffer = undefined;
     }
     this.records.clear();
+  }
+
+  /**
+   * Frees all WebGL textures, pauses videos, and revokes created object URLs.
+   */
+  dispose(glOverride?: WebGL2RenderingContext): void {
+    this.clear(glOverride);
     this.gl = null;
   }
 }

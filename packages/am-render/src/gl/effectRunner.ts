@@ -18,6 +18,7 @@ import type {
   IEffectRunner,
   IFboPool,
   IFboTarget,
+  OverdrawViewport,
 } from '../internal.js';
 import type { EffectCatalogEntry, EffectParamDef } from '../types.js';
 import {
@@ -358,7 +359,75 @@ function quaternionToMat4(q: Quaternion, invert: boolean, out: Float32Array): Fl
   return out;
 }
 
-function estimateLayerLocalBounds(layer: AmLayer, sceneWidth: number, sceneHeight: number): Rect {
+const IDENTITY_MAT3: Matrix3x3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+/**
+ * Computes exact Alight Motion `acTransform` (FBO texcoord -> virtual `acScreenNorm`)
+ * and `acVtoRSpace` (virtual `acScreenNorm` -> FBO texcoord) affine 2D matrices
+ * matching `SceneElementRenderingKt.java:251-257` and `F/kU0.java:279-283`.
+ */
+export function computeOverdrawMatrices(overdraw?: OverdrawViewport): {
+  acTransform: Matrix3x3;
+  acVtoRSpace: Matrix3x3;
+} {
+  if (!overdraw || (overdraw.marginX <= 1e-6 && overdraw.marginY <= 1e-6)) {
+    return { acTransform: IDENTITY_MAT3, acVtoRSpace: IDENTITY_MAT3 };
+  }
+  const scaleX = 1 + 2 * overdraw.marginX;
+  const scaleY = 1 + 2 * overdraw.marginY;
+  const acTransform: Matrix3x3 = [
+    scaleX, 0, -overdraw.marginX,
+    0, scaleY, -overdraw.marginY,
+    0, 0, 1,
+  ];
+  const acVtoRSpace: Matrix3x3 = [
+    1 / scaleX, 0, overdraw.marginX / scaleX,
+    0, 1 / scaleY, overdraw.marginY / scaleY,
+    0, 0, 1,
+  ];
+  return { acTransform, acVtoRSpace };
+}
+
+/**
+ * Computes `acLayerToScreen` and `acScreenToLayer` in GL bottom-up UV space
+ * given a layer's local bounding box (`SceneElementKt.boundsInScene`), its
+ * evaluated scene-space transform matrix, and the logical scene dimensions.
+ */
+export function computeLayerSpaceMatrices(
+  bounds: Rect,
+  transMatrix: Matrix3x3,
+  sceneW: number,
+  sceneH: number,
+): { l2s: Matrix3x3; s2l: Matrix3x3 } {
+  const safeSceneW = Math.max(1, sceneW);
+  const safeSceneH = Math.max(1, sceneH);
+  const layerW = Math.max(1, bounds.right - bounds.left);
+  const layerH = Math.max(1, bounds.bottom - bounds.top);
+
+  // 1) acLayerNorm (0..1 bottom-up) -> local layer Y-down coords
+  const normToLocal: Matrix3x3 = [
+    layerW, 0, bounds.left,
+    0, -layerH, bounds.bottom,
+    0, 0, 1,
+  ];
+  // 2) scene Y-down pixels -> acScreenNorm (0..1 bottom-up)
+  const sceneToNorm: Matrix3x3 = [
+    1 / safeSceneW, 0, 0,
+    0, -1 / safeSceneH, 1,
+    0, 0, 1,
+  ];
+  const l2s = mulMat3(sceneToNorm, mulMat3(transMatrix, normToLocal));
+  const s2l = invertMat3(l2s);
+  return { l2s, s2l };
+}
+
+/**
+ * Fallback local-space bounding box estimator matching Alight Motion defaults:
+ * shapes/media without an explicit `<property name="size">` default to `[-100, -100, 100, 100]`
+ * (200x200 px) rather than full scene dimensions so `scale` is never double-counted in
+ * `acLayerToScreen` / `acScreenToLayer` (e.g. `rgbsep`, `tile`, `wavewarp2`).
+ */
+export function estimateLayerLocalBounds(layer: AmLayer, sceneWidth: number, sceneHeight: number): Rect {
   const sizeProp = layer.shapeProperties?.size;
   if (sizeProp && sizeProp.value && typeof sizeProp.value === 'object' && 'x' in sizeProp.value && 'y' in sizeProp.value) {
     const sx = Math.abs((sizeProp.value as Vec2).x);
@@ -376,6 +445,9 @@ function estimateLayerLocalBounds(layer: AmLayer, sceneWidth: number, sceneHeigh
     const hw = Math.max(1, layer.nestedScene.scene.width) * 0.5;
     const hh = Math.max(1, layer.nestedScene.scene.height) * 0.5;
     return { left: -hw, top: -hh, right: hw, bottom: hh };
+  }
+  if (layer.tag === 'shape' || layer.tag === 'image' || layer.tag === 'video') {
+    return { left: -100, top: -100, right: 100, bottom: 100 };
   }
   const hw = Math.max(1, sceneWidth) * 0.5;
   const hh = Math.max(1, sceneHeight) * 0.5;
@@ -481,6 +553,8 @@ export class EffectRunner implements IEffectRunner {
   private readonly mat3Scratch = new Float32Array(9);
   private readonly l2sScratch = new Float32Array(16);
   private readonly s2lScratch = new Float32Array(16);
+  private readonly acTransformScratch = new Float32Array(16);
+  private readonly vToRScratch = new Float32Array(16);
   private readonly quatScratch = new Float32Array(16);
 
   private disposed = false;
@@ -861,25 +935,21 @@ export class EffectRunner implements IEffectRunner {
     const locs = compiled.uniformLocations;
     const sceneW = Math.max(1, input.scene.width);
     const sceneH = Math.max(1, input.scene.height);
-    const bounds = estimateLayerLocalBounds(input.layer, sceneW, sceneH);
+    const bounds = input.layerBounds ?? estimateLayerLocalBounds(input.layer, sceneW, sceneH);
     const layerW = Math.max(1, bounds.right - bounds.left);
     const layerH = Math.max(1, bounds.bottom - bounds.top);
 
-    // Build acLayerToScreen and acScreenToLayer in GL bottom-up UV space
-    // 1) acLayerNorm (0..1 bottom-up) -> local layer Y-down coords
-    const normToLocal: Matrix3x3 = [
-      layerW, 0, bounds.left,
-      0, -layerH, bounds.bottom,
-      0, 0, 1,
-    ];
-    // 2) scene Y-down pixels -> acScreenNorm (0..1 bottom-up)
-    const sceneToNorm: Matrix3x3 = [
-      1 / sceneW, 0, 0,
-      0, -1 / sceneH, 1,
-      0, 0, 1,
-    ];
-    const l2sMat3 = mulMat3(sceneToNorm, mulMat3(input.transMatrix, normToLocal));
-    const s2lMat3 = invertMat3(l2sMat3);
+    const { l2s: l2sMat3, s2l: s2lMat3 } = computeLayerSpaceMatrices(
+      bounds,
+      input.transMatrix,
+      sceneW,
+      sceneH,
+    );
+    const hasOverdraw = Boolean(
+      input.overdraw && (input.overdraw.marginX > 1e-6 || input.overdraw.marginY > 1e-6),
+    );
+    const { acTransform: overdrawTransformMat3, acVtoRSpace: overdrawVToRMat3 } =
+      computeOverdrawMatrices(input.overdraw);
 
     const setMat4 = (name: string, data: Float32Array) => {
       const loc = locs.get(name);
@@ -909,15 +979,29 @@ export class EffectRunner implements IEffectRunner {
     const scaleVelocity =
       input.scaleVelocity ?? toNumber(input.shaderParamsOverride?.__acScaleVelocity, 0);
 
-    setMat4('acTransform', IDENTITY_MAT4);
-    setMat4('acVtoRSpace', IDENTITY_MAT4);
+    setMat4(
+      'acTransform',
+      hasOverdraw
+        ? packAffine2DForRowVectorMat4(overdrawTransformMat3, this.acTransformScratch)
+        : IDENTITY_MAT4,
+    );
+    setMat4(
+      'acVtoRSpace',
+      hasOverdraw
+        ? packAffine2DForRowVectorMat4(overdrawVToRMat3, this.vToRScratch)
+        : IDENTITY_MAT4,
+    );
     setMat4('acLayerToScreen', packAffine2DForRowVectorMat4(l2sMat3, this.l2sScratch));
     setMat4('acScreenToLayer', packAffine2DForRowVectorMat4(s2lMat3, this.s2lScratch));
     setMat3('acLayerTransform', packMat3ColumnMajor(input.transMatrix, this.mat3Scratch));
 
     setVec2('acProjectSize', sceneW, sceneH);
     setVec2('acScreenSize', sceneW, sceneH);
-    setVec2('acPreviewSize', sourceFbo.width, sourceFbo.height);
+    setVec2(
+      'acPreviewSize',
+      input.overdraw?.viewWidth ?? sourceFbo.width,
+      input.overdraw?.viewHeight ?? sourceFbo.height,
+    );
     setVec2('acLayerSize', layerW, layerH);
     setVec2('acLayerSizeNorm', layerW / sceneW, layerH / sceneH);
     setVec2('acLayerScale', t.scale.x, t.scale.y);

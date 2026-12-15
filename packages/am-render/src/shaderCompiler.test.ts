@@ -1,12 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AmBlendingMode, AmEvaluatedTransform, AmLayer, AmSceneMeta } from '@web-motion/am-core';
+import {
+  transformToMatrix,
+  type AmBlendingMode,
+  type AmEvaluatedTransform,
+  type AmLayer,
+  type AmSceneMeta,
+  type Matrix3x3,
+} from '@web-motion/am-core';
 import {
   EffectCatalogRegistry,
   NATIVE_BLEND_MODES,
   SHADER_BLEND_MODE_MAP,
   normalizeShapeId,
 } from './catalog.js';
-import { edgeDecorationsToSyntheticEffects } from './gl/effectRunner.js';
+import {
+  computeLayerSpaceMatrices,
+  computeOverdrawMatrices,
+  edgeDecorationsToSyntheticEffects,
+  estimateLayerLocalBounds,
+} from './gl/effectRunner.js';
+import { createOverdrawViewport, getEffectOverdrawConfig } from './renderer.js';
 import { FboPool } from './gl/fboPool.js';
 import { computeCropQuad } from './gl/quad.js';
 import {
@@ -290,6 +303,192 @@ describe('catalog, fboPool, crop geometry, edge decorations, and sandbox primiti
     expect(Number.isFinite(n4) && Math.abs(n4) <= 1.05).toBe(true);
     expect(amSimplexNoise(1.23, 4.56)).toBe(n2);
   });
+
+  it('uses AM 200x200 default bounds for scaled shapes so RGB Split / Tiles do not over-scale', () => {
+    const defaultRectLayer: AmLayer = {
+      id: '101',
+      tag: 'shape',
+      label: 'Adjustment Shape',
+      shapeType: '.rect',
+      startTime: 0,
+      endTime: 3000,
+      hidden: false,
+      blending: 'normal',
+      clippingMask: false,
+      transform: {} as AmLayer['transform'],
+      effects: [],
+      effectIds: [],
+      edgeDecorations: [],
+      shapeProperties: {},
+    };
+
+    const bounds = estimateLayerLocalBounds(defaultRectLayer, 1080, 1920);
+    expect(bounds).toEqual({ left: -100, top: -100, right: 100, bottom: 100 });
+
+    // A 200x200 default rect scaled (5.4, 9.6) fills 1080x1920 -> acLayerToScreen must be identity
+    const tf: AmEvaluatedTransform = {
+      location: { x: 540, y: 960, z: 0 },
+      pivot: { x: 0, y: 0 },
+      rotation: 0,
+      scale: { x: 5.4, y: 9.6 },
+      skew: { x: 0, y: 0 },
+      size: 1,
+      orientation: 0,
+      opacity: 1,
+    };
+    const { l2s, s2l } = computeLayerSpaceMatrices(bounds, transformToMatrix(tf), 1080, 1920);
+
+    const applyMat3 = (m: Matrix3x3, x: number, y: number): [number, number] => [
+      m[0] * x + m[1] * y + m[2],
+      m[3] * x + m[4] * y + m[5],
+    ];
+
+    // RGB Split strength = 0.06 -> adjStrength = 0.0075 in acLayerNorm must map to 0.0075 in acScreenNorm (~8.1px), NOT 0.0405 (~44px)
+    const [midX, midY] = applyMat3(l2s, 0.5, 0.5);
+    const [highX, highY] = applyMat3(l2s, 0.5 + 0.06 / 8.0, 0.5);
+    expect(midX).toBeCloseTo(0.5, 6);
+    expect(midY).toBeCloseTo(0.5, 6);
+    expect(highX - midX).toBeCloseTo(0.0075, 6);
+    expect(highY - midY).toBeCloseTo(0, 6);
+
+    // Screen corners map cleanly to layer [0..1] for Tiles
+    const [blX, blY] = applyMat3(s2l, 0, 0);
+    const [trX, trY] = applyMat3(s2l, 1, 1);
+    expect(blX).toBeCloseTo(0, 6);
+    expect(blY).toBeCloseTo(0, 6);
+    expect(trX).toBeCloseTo(1, 6);
+    expect(trY).toBeCloseTo(1, 6);
+  });
+
+  it('computes exact symmetric overdraw viewports and inverse acTransform / acVtoRSpace matrices', () => {
+    const applyMat3 = (m: Matrix3x3, x: number, y: number): [number, number] => [
+      m[0] * x + m[1] * y + m[2],
+      m[3] * x + m[4] * y + m[5],
+    ];
+
+    // Zero overdraw -> identity
+    const zero = createOverdrawViewport(1080, 1920, 1080, 1920, 0, 4096);
+    expect(zero.fboW).toBe(1080);
+    expect(zero.fboH).toBe(1920);
+    expect(zero.viewport.contentUv).toEqual({ left: 0, top: 0, right: 1, bottom: 1 });
+    const zeroMats = computeOverdrawMatrices(zero.viewport);
+    expect(zeroMats.acTransform).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    expect(zeroMats.acVtoRSpace).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+    // 35% overdraw for Tiles + Wave Warp on 1080x1920
+    const od = createOverdrawViewport(1080, 1920, 1080, 1920, 0.35, 4096);
+    expect(od.fboW).toBe(1836);
+    expect(od.fboH).toBe(3264);
+    expect(od.viewport.viewWidth).toBe(1080);
+    expect(od.viewport.viewHeight).toBe(1920);
+    expect(od.viewport.marginX).toBeCloseTo(0.35, 6);
+    expect(od.viewport.marginY).toBeCloseTo(0.35, 6);
+
+    const { acTransform, acVtoRSpace } = computeOverdrawMatrices(od.viewport);
+    // FBO texcoord [0..1] -> virtual acScreenNorm [-0.35..1.35]
+    expect(applyMat3(acTransform, 0, 0)[0]).toBeCloseTo(-0.35, 6);
+    expect(applyMat3(acTransform, 1, 1)[0]).toBeCloseTo(1.35, 6);
+    expect(applyMat3(acTransform, 0.5, 0.5)).toEqual([0.5, 0.5]);
+
+    // Visible screen [0..1] -> exact contentUv sub-rectangle inside overdraw FBO
+    const [uMin, vMin] = applyMat3(acVtoRSpace, 0, 0);
+    const [uMax, vMax] = applyMat3(acVtoRSpace, 1, 1);
+    expect(uMin).toBeCloseTo(od.viewport.contentUv.left, 6);
+    expect(vMin).toBeCloseTo(od.viewport.contentUv.top, 6);
+    expect(uMax).toBeCloseTo(od.viewport.contentUv.right, 6);
+    expect(vMax).toBeCloseTo(od.viewport.contentUv.bottom, 6);
+
+    // Wave Warp sampling 12% off left edge (-0.12) stays well inside overdraw FBO [0..1]
+    const [warpedU] = applyMat3(acVtoRSpace, -0.12, 0.5);
+    expect(warpedU).toBeGreaterThan(0.1);
+    expect(warpedU).toBeLessThan(od.viewport.contentUv.left);
+
+    // 4K export clamped by maxTextureSize=4096 keeps exact even margins & inverse consistency
+    const clamped4k = createOverdrawViewport(1080, 1920, 2160, 3840, 0.35, 4096);
+    expect(clamped4k.fboW).toBeLessThanOrEqual(4096);
+    expect(clamped4k.fboH).toBeLessThanOrEqual(4096);
+    expect((clamped4k.fboW - 2160) % 2).toBe(0);
+    expect((clamped4k.fboH - 3840) % 2).toBe(0);
+    const clampedMats = computeOverdrawMatrices(clamped4k.viewport);
+    const [roundTripX, roundTripY] = applyMat3(
+      clampedMats.acTransform,
+      ...applyMat3(clampedMats.acVtoRSpace, 0.25, 0.75),
+    );
+    expect(roundTripX).toBeCloseTo(0.25, 6);
+    expect(roundTripY).toBeCloseTo(0.75, 6);
+  });
+
+  it('reads overdraw metadata and emits AM-faithful texture2DCv without black UV clipping', () => {
+    const baseEntry = {
+      file: 'test.xml',
+      tags: [],
+      internal: false,
+      autoTransform: false,
+      params: [],
+      hasShader: true,
+      hasScript: false,
+      shaders: [],
+      scripts: [],
+    };
+
+    expect(
+      getEffectOverdrawConfig({
+        ...baseEntry,
+        id: 'com.alightcreative.effects.tile',
+        name: 'Tiles',
+        extraAttrs: { overdraw: 'true', 'max-overdraw': '0.5' },
+      }),
+    ).toEqual({ enabled: true, maxOverdraw: 0.5 });
+
+    expect(
+      getEffectOverdrawConfig({
+        ...baseEntry,
+        id: 'com.alightcreative.effects.darkglow',
+        name: 'Dark Glow',
+        extraAttrs: { overdraw: 'true', maxOverdraw: '0.1' },
+      }),
+    ).toEqual({ enabled: true, maxOverdraw: 0.1 });
+
+    expect(
+      getEffectOverdrawConfig({
+        ...baseEntry,
+        id: 'com.alightcreative.effects.hextile',
+        name: 'Hexagon Tiling',
+        extraAttrs: { overdraw: 'true' },
+      }),
+    ).toEqual({ enabled: true, maxOverdraw: 0.5 });
+
+    expect(
+      getEffectOverdrawConfig({
+        ...baseEntry,
+        id: 'com.alightcreative.effects.rgbsep',
+        name: 'RGB Split',
+        extraAttrs: {},
+      }),
+    ).toEqual({ enabled: false, maxOverdraw: 0 });
+
+    const transpiled = transpileAmShaderToWebGL2(
+      {
+        ...baseEntry,
+        id: 'test.rgbsep',
+        name: 'RGB Split',
+        extraAttrs: {},
+        params: [{ kind: 'texture', id: 'inputImg', srcType: 'content' }],
+        shaders: [
+          {
+            type: 'fragment',
+            source: 'void main() { gl_FragColor = texture2DCv(inputImg.texture, acScreenNorm); }',
+          },
+        ],
+      },
+      {
+        type: 'fragment',
+        source: 'void main() { gl_FragColor = texture2DCv(inputImg.texture, acScreenNorm); }',
+      },
+    );
+    expect(transpiled.fragmentSource).toContain('vec2 uv = (vec4(pos.xy, 0.0, 1.0) * acVtoRSpace).xy;');
+    expect(transpiled.fragmentSource).not.toContain('if (uv.x < 0.0 || uv.x > 1.0');
+  });
 });
 
 describe.skipIf(!HAS_CATALOG)('Alight Motion effects catalog transpilation & JS sandbox', () => {
@@ -320,7 +519,7 @@ describe.skipIf(!HAS_CATALOG)('Alight Motion effects catalog transpilation & JS 
       expect(result.fragmentSource.startsWith('#version 300 es')).toBe(true);
       expect(result.fragmentSource).not.toContain('struct AC_ImageInfo');
       expect(result.fragmentSource).toContain('vec4 texture2DCv(');
-      expect(result.fragmentSource).toContain('return vec4(0.0);');
+      expect(result.fragmentSource).toContain('return texture(tex, uv);');
       expect(result.vertexSource).toContain('void vertShaderInit()');
 
       const cleanVert = stripGlslComments(result.vertexSource);

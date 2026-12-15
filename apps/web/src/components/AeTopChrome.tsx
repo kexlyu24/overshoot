@@ -55,6 +55,8 @@ export interface AeTopChromeProps {
   onCreateBlankProject: () => void;
   onTriggerOpenXml: () => void;
   onOpenFromLink: () => void;
+  onTriggerImportProjectFile: () => void;
+  onImportProjectFromLink: () => void;
   onTriggerImportMedia: () => void;
   onLoadLocalSample: () => void;
   onSaveProjectNow: () => void;
@@ -148,6 +150,8 @@ export function AeTopChrome({
   onCreateBlankProject,
   onTriggerOpenXml,
   onOpenFromLink,
+  onTriggerImportProjectFile,
+  onImportProjectFromLink,
   onTriggerImportMedia,
   onLoadLocalSample,
   onSaveProjectNow,
@@ -245,6 +249,8 @@ export function AeTopChrome({
       { kind: 'item', label: 'Project Library & Fonts…', onClick: onOpenLibrary },
       { kind: 'sep' },
       { kind: 'item', label: 'Import Media Layer(s)…', disabled: !hasProject, onClick: onTriggerImportMedia },
+      { kind: 'item', label: 'Import Project File into Workspace…', disabled: !hasProject, onClick: onTriggerImportProjectFile },
+      { kind: 'item', label: 'Import Project from Link / QR…', disabled: !hasProject, onClick: onImportProjectFromLink },
       { kind: 'item', label: 'Media Relinker…', disabled: !hasProject, onClick: onOpenMediaRelink },
       { kind: 'sep' },
       { kind: 'item', label: 'Export MP4 / WebM / PNG / XML…', disabled: !hasProject, onClick: onOpenExport },

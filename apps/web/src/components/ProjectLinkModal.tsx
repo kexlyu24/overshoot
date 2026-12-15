@@ -38,6 +38,7 @@ import {
 
 export interface ProjectLinkModalProps {
   open: boolean;
+  mode?: 'open' | 'import';
   initialUrl?: string;
   onClose: () => void;
   onImportPackage: (pkg: UnpackedProjectPackage, sceneIndex?: number) => Promise<void>;
@@ -47,6 +48,7 @@ type ModalStage = 'input' | 'downloading' | 'unpacking' | 'choose-scene';
 
 export function ProjectLinkModal({
   open,
+  mode = 'open',
   initialUrl = '',
   onClose,
   onImportPackage,
@@ -437,9 +439,15 @@ export function ProjectLinkModal({
 
         <div className="wm-modal-header">
           <div className="wm-modal-title-group">
-            <h3>Open Project from Link or QR</h3>
+            <h3>
+              {mode === 'import'
+                ? 'Import Project from Link or QR into Workspace'
+                : 'Open Project from Link or QR'}
+            </h3>
             <span className="wm-modal-sub">
-              Alight Motion share links (alightcreative.com, alight.link) · Direct .xml / .amproj / .zip URLs
+              {mode === 'import'
+                ? 'Adds the project as a Pre-comp & shares its media assets in your current Project bin'
+                : 'Alight Motion share links (alightcreative.com, alight.link) · Direct .xml / .amproj / .zip URLs'}
             </span>
           </div>
           <button
@@ -615,7 +623,7 @@ export function ProjectLinkModal({
                     disabled={!parsedUrl || qrScanning}
                   >
                     <LinkIcon size={13} />
-                    Download &amp; Open
+                    {mode === 'import' ? 'Download & Import Comp' : 'Download & Open'}
                   </button>
                 </div>
               </form>
@@ -776,7 +784,7 @@ export function ProjectLinkModal({
                   className="wm-btn wm-btn-primary"
                   onClick={() => void handleOpenChosenScene()}
                 >
-                  Open Selected Project
+                  {mode === 'import' ? 'Import Selected Comp' : 'Open Selected Project'}
                 </button>
               </div>
             </div>

@@ -19,6 +19,7 @@ export interface ProjectLibraryModalProps {
   lastSavedAt: number | null;
   onClose: () => void;
   onOpenProject: (record: SavedProjectRecord) => Promise<void> | void;
+  onImportProjectIntoWorkspace?: (record: SavedProjectRecord) => Promise<void> | void;
   onSaveCurrentNow: () => Promise<void> | void;
   onDuplicateProject: (record: SavedProjectRecord) => Promise<void> | void;
   onDeleteProject: (id: string) => Promise<void> | void;
@@ -161,6 +162,7 @@ export function ProjectLibraryModal({
   lastSavedAt,
   onClose,
   onOpenProject,
+  onImportProjectIntoWorkspace,
   onSaveCurrentNow,
   onDuplicateProject,
   onDeleteProject,
@@ -845,16 +847,29 @@ export function ProjectLibraryModal({
                             </>
                           ) : (
                             <>
-                              <button
-                                type="button"
-                                className={`wm-btn wm-btn-sm ${
-                                  isCurrent ? 'wm-btn-accent-outline' : 'wm-btn-primary'
-                                }`}
-                                disabled={isBusy}
-                                onClick={() => void handleOpenProject(record)}
-                              >
-                                {isBusy ? 'Opening…' : 'Open'}
-                              </button>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                <button
+                                  type="button"
+                                  className={`wm-btn wm-btn-sm ${
+                                    isCurrent ? 'wm-btn-accent-outline' : 'wm-btn-primary'
+                                  }`}
+                                  disabled={isBusy}
+                                  onClick={() => void handleOpenProject(record)}
+                                >
+                                  {isBusy ? 'Opening…' : 'Open'}
+                                </button>
+                                {hasActiveProject && onImportProjectIntoWorkspace && (
+                                  <button
+                                    type="button"
+                                    className="wm-btn wm-btn-sm wm-btn-accent-outline"
+                                    disabled={isBusy}
+                                    title="Import this project as a Pre-comp & shared media assets into the active workspace"
+                                    onClick={() => void onImportProjectIntoWorkspace(record)}
+                                  >
+                                    + Import
+                                  </button>
+                                )}
+                              </div>
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                                 <button

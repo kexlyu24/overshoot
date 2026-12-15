@@ -37,6 +37,9 @@ export interface AeLeftDockProps {
   onOpenMediaRelink: () => void;
   onOpenSceneSettings: () => void;
   onTriggerImportMedia: () => void;
+  onTriggerImportProjectFile: () => void;
+  onImportProjectFromLink: () => void;
+  onAddAssetToTimeline: (asset: MediaAssetEntry) => void;
   onCreateBlankProject: () => void;
   onOpenLibrary: () => void;
 }
@@ -69,6 +72,9 @@ export function AeLeftDock({
   onOpenMediaRelink,
   onOpenSceneSettings,
   onTriggerImportMedia,
+  onTriggerImportProjectFile,
+  onImportProjectFromLink,
+  onAddAssetToTimeline,
   onCreateBlankProject,
   onOpenLibrary,
 }: AeLeftDockProps) {
@@ -248,25 +254,37 @@ export function AeLeftDock({
                           : 'Missing';
 
                     return (
-                      <button
-                        key={asset.uri}
-                        type="button"
-                        className="ae-bin-row"
-                        onClick={onOpenMediaRelink}
-                        title={`${name} (${asset.uri}) — click to open Media Relinker`}
-                      >
-                        <span className={`ae-bin-icon ${iconClass}`}>
-                          {asset.kind === 'audio' ? (
-                            <AudioWaveIcon size={13} />
-                          ) : asset.kind === 'video' ? (
-                            <FilmIcon size={13} />
-                          ) : (
-                            <MediaImportIcon size={13} />
-                          )}
-                        </span>
-                        <span className="ae-bin-name">{name}</span>
-                        <span className={`ae-bin-status ${statusClass}`}>{statusText}</span>
-                      </button>
+                      <div key={asset.uri} className="ae-bin-row-wrap">
+                        <button
+                          type="button"
+                          className="ae-bin-row"
+                          onClick={onOpenMediaRelink}
+                          title={`${name} (${asset.uri}) — click to open Media Relinker`}
+                        >
+                          <span className={`ae-bin-icon ${iconClass}`}>
+                            {asset.kind === 'audio' ? (
+                              <AudioWaveIcon size={13} />
+                            ) : asset.kind === 'video' ? (
+                              <FilmIcon size={13} />
+                            ) : (
+                              <MediaImportIcon size={13} />
+                            )}
+                          </span>
+                          <span className="ae-bin-name">{name}</span>
+                          <span className={`ae-bin-status ${statusClass}`}>{statusText}</span>
+                        </button>
+                        {asset.status !== 'missing' && (
+                          <button
+                            type="button"
+                            className="ae-bin-add-btn"
+                            title={`Add "${name}" to active composition timeline`}
+                            aria-label={`Add ${name} to timeline`}
+                            onClick={() => onAddAssetToTimeline(asset)}
+                          >
+                            <PlusIcon size={11} />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </>
@@ -302,9 +320,20 @@ export function AeLeftDock({
                   className="ae-tool-btn"
                   style={{ width: 22, height: 20 }}
                   disabled={!rootProject}
-                  onClick={onOpenMediaRelink}
-                  title="Relink Media Assets"
-                  aria-label="Relink media"
+                  onClick={onTriggerImportProjectFile}
+                  title="Import Project File (.xml / .amproj) into Workspace"
+                  aria-label="Import project file into workspace"
+                >
+                  <CompIcon size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="ae-tool-btn"
+                  style={{ width: 22, height: 20 }}
+                  disabled={!rootProject}
+                  onClick={onImportProjectFromLink}
+                  title="Import Project from Link / QR into Workspace"
+                  aria-label="Import project from link into workspace"
                 >
                   <LinkIcon size={12} />
                 </button>
@@ -313,7 +342,7 @@ export function AeLeftDock({
                   className="ae-tool-btn"
                   style={{ width: 22, height: 20 }}
                   onClick={onOpenLibrary}
-                  title="Project Library & Fonts"
+                  title="Project Library & Fonts (Open or Import Saved Comp)"
                   aria-label="Project Library"
                 >
                   <FolderXmlIcon size={12} />

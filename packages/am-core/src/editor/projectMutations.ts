@@ -2260,3 +2260,231 @@ export function updateSceneAtPath(
     layers: nextLayers,
   };
 }
+
+export interface ImportProjectAsEmbedSceneOptions {
+  label?: string;
+  startTimeMs?: number;
+  namespacePrefix?: string;
+}
+
+export interface ImportProjectAsEmbedSceneResult {
+  project: AmProject;
+  layerId: string;
+  /** Maps every media URI from `importedProject` to its collision-free URI in the workspace. */
+  uriRemap: Record<string, string>;
+  addedMediaCount: number;
+}
+
+function collectAllMediaUris(project: AmProject, uris: Set<string>): void {
+  for (const item of project.media) {
+    if (item.uri) uris.add(item.uri);
+  }
+  for (const layer of project.layers) {
+    if (layer.fillImage) uris.add(layer.fillImage);
+    if (layer.fillVideo) uris.add(layer.fillVideo);
+    if (layer.src) uris.add(layer.src);
+    if (layer.nestedScene) {
+      collectAllMediaUris(layer.nestedScene, uris);
+    }
+  }
+}
+
+function collectAllMediaItems(project: AmProject, out: Map<string, AmMediaItem>): void {
+  for (const item of project.media) {
+    if (item.uri && !out.has(item.uri)) {
+      out.set(item.uri, structuredClone(item));
+    }
+  }
+  for (const layer of project.layers) {
+    if (layer.nestedScene) {
+      collectAllMediaItems(layer.nestedScene, out);
+    }
+  }
+}
+
+function namespaceCollidingUri(uri: string, tag: string, occupied: Set<string>): string {
+  const schemeMatch = /^([a-z][a-z0-9+.-]*:(?:\/\/)?)([\s\S]*)$/i.exec(uri);
+  const scheme = schemeMatch?.[1] ?? 'amproj:';
+  const rest = schemeMatch?.[2] ?? uri;
+  const cleanRest = rest.replace(/^\/+/, '');
+
+  let seq = 0;
+  while (true) {
+    const prefix = seq === 0 ? tag : `${tag}_${seq}`;
+    const candidate = `${scheme}${prefix}/${cleanRest}`;
+    if (!occupied.has(candidate)) {
+      occupied.add(candidate);
+      return candidate;
+    }
+    seq += 1;
+  }
+}
+
+function rewriteSceneMediaUrisInPlace(scene: AmProject, remap: Record<string, string>): void {
+  for (const item of scene.media) {
+    const mapped = remap[item.uri];
+    if (mapped) {
+      item.uri = mapped;
+    }
+  }
+  for (const layer of scene.layers) {
+    if (layer.fillImage && remap[layer.fillImage]) {
+      layer.fillImage = remap[layer.fillImage];
+    }
+    if (layer.fillVideo && remap[layer.fillVideo]) {
+      layer.fillVideo = remap[layer.fillVideo];
+    }
+    if (layer.src && remap[layer.src]) {
+      layer.src = remap[layer.src];
+    }
+    if (layer.nestedScene) {
+      rewriteSceneMediaUrisInPlace(layer.nestedScene, remap);
+    }
+  }
+}
+
+function reassignCollidingLayerIdsInPlace(
+  scene: AmProject,
+  occupiedIds: Set<string>,
+  seedProject: AmProject,
+): void {
+  const localRemap = new Map<string, string>();
+  for (const layer of scene.layers) {
+    if (layer.id && occupiedIds.has(layer.id)) {
+      let fresh = generateUniqueLayerId(seedProject);
+      while (occupiedIds.has(fresh)) {
+        lastGeneratedLayerId += 1;
+        fresh = String(lastGeneratedLayerId);
+      }
+      localRemap.set(layer.id, fresh);
+      layer.id = fresh;
+    }
+    if (layer.id) {
+      occupiedIds.add(layer.id);
+    }
+    if (layer.nestedScene) {
+      reassignCollidingLayerIdsInPlace(layer.nestedScene, occupiedIds, seedProject);
+    }
+  }
+
+  if (localRemap.size > 0) {
+    for (const layer of scene.layers) {
+      if (layer.parent && localRemap.has(layer.parent)) {
+        layer.parent = localRemap.get(layer.parent);
+      }
+    }
+  }
+}
+
+/**
+ * Imports another `AmProject` into `hostProject` as a nested `<embedScene>` pre-composition
+ * and merges its media declarations into `hostProject.media` for After Effects-style shared
+ * asset reuse across compositions.
+ *
+ * Colliding media URIs and layer IDs are automatically namespaced/remapped so existing
+ * workspace assets and layers are never overwritten.
+ */
+export function importProjectAsEmbedScene(
+  hostProject: AmProject,
+  importedProject: AmProject,
+  options?: ImportProjectAsEmbedSceneOptions,
+): ImportProjectAsEmbedSceneResult {
+  const existingUris = new Set<string>();
+  collectAllMediaUris(hostProject, existingUris);
+
+  const occupiedIds = new Set<string>();
+  collectLayerIds(hostProject, occupiedIds);
+
+  const importedClone = structuredClone(importedProject);
+  const importedUris = new Set<string>();
+  collectAllMediaUris(importedClone, importedUris);
+
+  const nsTag = (options?.namespacePrefix ?? `imp_${Date.now().toString(36)}`).replace(
+    /[^a-zA-Z0-9_-]/g,
+    '',
+  );
+
+  const uriRemap: Record<string, string> = {};
+  for (const uri of importedUris) {
+    if (existingUris.has(uri)) {
+      uriRemap[uri] = namespaceCollidingUri(uri, nsTag, existingUris);
+    } else {
+      existingUris.add(uri);
+      uriRemap[uri] = uri;
+    }
+  }
+
+  rewriteSceneMediaUrisInPlace(importedClone, uriRemap);
+  reassignCollidingLayerIdsInPlace(importedClone, occupiedIds, hostProject);
+
+  let layerId = generateUniqueLayerId(hostProject);
+  while (occupiedIds.has(layerId)) {
+    lastGeneratedLayerId += 1;
+    layerId = String(lastGeneratedLayerId);
+  }
+  occupiedIds.add(layerId);
+
+  const startTime = normalizeZero(Math.max(0, Math.round(options?.startTimeMs ?? 0)));
+  const maxLayerEnd = importedClone.layers.reduce((max, l) => Math.max(max, l.endTime), 0);
+  const importedDuration = Math.max(
+    MIN_LAYER_DURATION_MS,
+    Math.round(importedClone.scene.totalTime > 0 ? importedClone.scene.totalTime : maxLayerEnd || DEFAULT_NEW_LAYER_DURATION_MS),
+  );
+  const endTime = normalizeZero(startTime + importedDuration);
+
+  importedClone.scene = {
+    ...importedClone.scene,
+    totalTime: Math.max(importedClone.scene.totalTime, importedDuration),
+  };
+
+  const label = (options?.label || importedClone.scene.title || 'Imported Comp').trim();
+
+  const embedLayer: AmLayer = {
+    tag: 'embedScene',
+    id: layerId,
+    label,
+    startTime,
+    endTime,
+    fillType: 'intrinsic',
+    transform: createDefaultTransform({
+      x: normalizeZero(hostProject.scene.width / 2),
+      y: normalizeZero(hostProject.scene.height / 2),
+      z: 0,
+    }),
+    effects: [],
+    effectIds: [],
+    edgeDecorations: [],
+    shapeProperties: {},
+    nestedScene: importedClone,
+  };
+
+  // Merge all imported media items into hostProject.media so the Project panel exposes shared footage
+  const existingHostMediaUris = new Set(hostProject.media.map((m) => m.uri));
+  const importedMediaByUri = new Map<string, AmMediaItem>();
+  collectAllMediaItems(importedClone, importedMediaByUri);
+
+  const appendedMedia: AmMediaItem[] = [];
+  for (const [uri, item] of importedMediaByUri.entries()) {
+    if (!existingHostMediaUris.has(uri)) {
+      existingHostMediaUris.add(uri);
+      appendedMedia.push(item);
+    }
+  }
+
+  const nextProject: AmProject = {
+    ...hostProject,
+    scene: {
+      ...hostProject.scene,
+      totalTime: Math.max(hostProject.scene.totalTime, endTime),
+    },
+    media: appendedMedia.length > 0 ? [...hostProject.media, ...appendedMedia] : hostProject.media,
+    layers: [...hostProject.layers, embedLayer],
+  };
+
+  return {
+    project: nextProject,
+    layerId,
+    uriRemap,
+    addedMediaCount: appendedMedia.length,
+  };
+}
