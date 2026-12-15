@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ChangeEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
@@ -10,7 +11,30 @@ import {
 import { frameNumberFromTime, type AmLayer, type AmProject } from '@web-motion/am-core';
 import { keyTimeMs, layerKeyframeTracks, TIME_EPSILON_MS, type LayerKeyframeTracks } from '../timelineKeyframes.js';
 import { TimelineKeyframeLane } from './TimelineKeyframeLane.js';
+import { PanelSplitter } from './PanelSplitter.js';
 import type { NewLayerPreset, ProjectEditorActions } from '../editorTypes.js';
+import {
+  BookmarkIcon,
+  DuplicateIcon,
+  EyeIcon,
+  EyeOffIcon,
+  GroupIcon,
+  KeyframeIcon,
+  LockIcon,
+  LoopIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  SkipEndIcon,
+  SkipStartIcon,
+  SplitIcon,
+  StepBackIcon,
+  StepFwdIcon,
+  TrashIcon,
+  UnlockIcon,
+  VolumeIcon,
+  VolumeMuteIcon,
+} from './AeIcons.js';
 import '../editor-stage-timeline.css';
 
 export interface TimelineBarProps {
@@ -32,6 +56,13 @@ export interface TimelineBarProps {
   onChangePlaybackRate: (rate: number) => void;
   onToggleMute: () => void;
   onSelectLayer: (layerId: string) => void;
+  onToggleVisibility?: (layer: AmLayer) => void;
+  onOpenLayerEffects?: (layerId: string) => void;
+  focused?: boolean;
+  onFocusPanel?: () => void;
+  gutterWidth?: number;
+  onGutterWidthChange?: (width: number) => void;
+  onResetGutterWidth?: () => void;
   editor?: ProjectEditorActions;
   getAudioWaveform?: (uri: string, bucketCount?: number) => { peaks: Float32Array; durationSec: number } | null;
   waveformRevision?: number;
@@ -50,11 +81,11 @@ const ADD_LAYER_OPTIONS: ReadonlyArray<{
   label: string;
   color: string;
 }> = [
-  { preset: 'rect', label: 'Rectangle', color: '#14d8a3' },
-  { preset: 'circle', label: 'Circle / Ellipse', color: '#2dd4bf' },
-  { preset: 'text', label: 'Text Layer', color: '#38bdf8' },
-  { preset: 'nullobj', label: 'Null Object', color: '#94a3b8' },
-  { preset: 'camera', label: '2.5D Camera', color: '#f43f5e' },
+  { preset: 'rect', label: 'Rectangle', color: '#4e9a7b' },
+  { preset: 'circle', label: 'Circle / Ellipse', color: '#4e9a7b' },
+  { preset: 'text', label: 'Text Layer', color: '#c85a53' },
+  { preset: 'nullobj', label: 'Null Object', color: '#b88642' },
+  { preset: 'camera', label: '2.5D Camera', color: '#b86d8a' },
 ];
 
 type ClipDragMode = 'move' | 'trim-start' | 'trim-end';
@@ -127,24 +158,24 @@ function getTagClipClass(tag: string): string {
 function getTagColor(tag: string): string {
   switch (tag) {
     case 'shape':
-      return '#14d8a3';
+      return '#4e9a7b';
     case 'embedScene':
-      return '#a78bfa';
+      return '#9c78c8';
     case 'text':
-      return '#38bdf8';
+      return '#c85a53';
     case 'audio':
-      return '#f59e0b';
+      return '#3c948b';
     case 'camera':
-      return '#f43f5e';
+      return '#b86d8a';
     case 'nullobj':
-      return '#94a3b8';
+      return '#b88642';
     case 'image':
     case 'video':
-      return '#60a5fa';
+      return '#4c82b8';
     case 'drawing':
-      return '#f472b6';
+      return '#c46c9c';
     default:
-      return '#94a3b8';
+      return '#7c7c7c';
   }
 }
 
@@ -292,6 +323,13 @@ export function TimelineBar({
   onChangePlaybackRate,
   onToggleMute,
   onSelectLayer,
+  onToggleVisibility,
+  onOpenLayerEffects,
+  focused,
+  onFocusPanel,
+  gutterWidth = 288,
+  onGutterWidthChange,
+  onResetGutterWidth,
   editor,
   getAudioWaveform,
   waveformRevision,
@@ -670,7 +708,11 @@ export function TimelineBar({
   };
 
   return (
-    <footer className="wm-timeline">
+    <footer
+      className={`wm-timeline ae-panel ${focused ? 'is-focused' : ''}`}
+      style={{ '--ae-tl-gutter': `${gutterWidth}px` } as CSSProperties}
+      onPointerDown={onFocusPanel}
+    >
       <div className="wm-transport">
         <div className="wm-transport-group">
           <button
@@ -679,11 +721,9 @@ export function TimelineBar({
             onClick={onJumpStart}
             disabled={!project}
             title="Jump to start (Home)"
+            aria-label="Jump to start"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="4" y="5" width="2.5" height="14" rx="1" />
-              <polygon points="19 5 9 12 19 19 19 5" />
-            </svg>
+            <SkipStartIcon size={13} />
           </button>
 
           <button
@@ -692,21 +732,9 @@ export function TimelineBar({
             onClick={() => onStepFrame(-1)}
             disabled={!project}
             title="Previous frame (Left Arrow)"
+            aria-label="Previous frame"
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polygon points="19 20 9 12 19 4 19 20" fill="currentColor" />
-              <line x1="5" y1="19" x2="5" y2="5" />
-            </svg>
+            <StepBackIcon size={13} />
           </button>
 
           <button
@@ -715,17 +743,9 @@ export function TimelineBar({
             onClick={onTogglePlay}
             disabled={!project}
             title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
           >
-            {isPlaying ? (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="4" width="4.5" height="16" rx="1" />
-                <rect x="13.5" y="4" width="4.5" height="16" rx="1" />
-              </svg>
-            ) : (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <polygon points="6 4 20 12 6 20 6 4" />
-              </svg>
-            )}
+            {isPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
           </button>
 
           <button
@@ -734,21 +754,9 @@ export function TimelineBar({
             onClick={() => onStepFrame(1)}
             disabled={!project}
             title="Next frame (Right Arrow)"
+            aria-label="Next frame"
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polygon points="5 4 15 12 5 20 5 4" fill="currentColor" />
-              <line x1="19" y1="5" x2="19" y2="19" />
-            </svg>
+            <StepFwdIcon size={13} />
           </button>
 
           <button
@@ -757,11 +765,9 @@ export function TimelineBar({
             onClick={onJumpEnd}
             disabled={!project}
             title="Jump to end (End)"
+            aria-label="Jump to end"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <polygon points="5 5 15 12 5 19 5 5" />
-              <rect x="17.5" y="5" width="2.5" height="14" rx="1" />
-            </svg>
+            <SkipEndIcon size={13} />
           </button>
 
           <div className="wm-divider" style={{ margin: '0 4px' }} />
@@ -772,24 +778,10 @@ export function TimelineBar({
             onClick={onToggleLoop}
             disabled={!project}
             title={loop ? 'Loop enabled' : 'Loop disabled'}
+            aria-label="Toggle loop"
             aria-pressed={loop}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polyline points="17 1 21 5 17 9" />
-              <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-              <polyline points="7 23 3 19 7 15" />
-              <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-            </svg>
+            <LoopIcon size={13} />
           </button>
 
           <select
@@ -813,41 +805,10 @@ export function TimelineBar({
             onClick={onToggleMute}
             disabled={!project}
             title={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             aria-pressed={muted}
           >
-            {muted ? (
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <line x1="23" y1="9" x2="17" y2="15" />
-                <line x1="17" y1="9" x2="23" y2="15" />
-              </svg>
-            ) : (
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-              </svg>
-            )}
+            {muted ? <VolumeMuteIcon size={13} /> : <VolumeIcon size={13} />}
           </button>
 
           {editor && (
@@ -863,7 +824,8 @@ export function TimelineBar({
                   title="Add a new layer or import media (Rect, Circle, Text, Null, Camera, Image/Video/Audio)"
                   aria-expanded={Boolean(addMenuPos)}
                 >
-                  + Layer
+                  <PlusIcon size={11} />
+                  <span>Layer</span>
                 </button>
 
                 <button
@@ -881,7 +843,8 @@ export function TimelineBar({
                       : 'Select an unlocked layer spanning the playhead to split'
                   }
                 >
-                  ✂ Split
+                  <SplitIcon size={11} />
+                  <span>Split</span>
                 </button>
 
                 <button
@@ -899,7 +862,8 @@ export function TimelineBar({
                     setKeysOpen(!keysOpen);
                   }}
                 >
-                  Keyframes
+                  <KeyframeIcon size={11} />
+                  <span>Keyframes</span>
                 </button>
 
                 <button
@@ -914,7 +878,8 @@ export function TimelineBar({
                   }
                   aria-pressed={hasBookmarkAtPlayhead}
                 >
-                  ◆ Mark
+                  <BookmarkIcon size={11} />
+                  <span>Mark</span>
                 </button>
 
                 <button
@@ -928,7 +893,8 @@ export function TimelineBar({
                   }}
                   title="Duplicate selected layer"
                 >
-                  ⧉ Dup
+                  <DuplicateIcon size={11} />
+                  <span>Dup</span>
                 </button>
 
                 <button
@@ -942,24 +908,20 @@ export function TimelineBar({
                   }}
                   title="Delete selected layer"
                 >
-                  ✕ Del
+                  <TrashIcon size={11} />
+                  <span>Del</span>
                 </button>
 
                 {selectedLayer?.tag === 'embedScene' ? (
                   <>
                     <button
                       type="button"
-                      className="wm-tl-tool-btn"
-                      style={{
-                        background: 'var(--purple-dim)',
-                        borderColor: 'rgba(167, 139, 250, 0.45)',
-                        color: '#ddd6fe',
-                      }}
+                      className="wm-tl-tool-btn is-accent"
                       disabled={!project}
                       onClick={() => editor.enterEmbedScene?.(selectedLayer.id)}
                       title={`Enter "${selectedLayer.label || selectedLayer.id}" group scene`}
                     >
-                      ↳ Enter
+                      <span>Enter Group</span>
                     </button>
                     <button
                       type="button"
@@ -972,7 +934,8 @@ export function TimelineBar({
                           : `Ungroup "${selectedLayer.label || selectedLayer.id}" into parent scene`
                       }
                     >
-                      ⊞ Ungroup
+                      <GroupIcon size={11} />
+                      <span>Ungroup</span>
                     </button>
                   </>
                 ) : selectedLayer && !selectedLayer.locked ? (
@@ -983,7 +946,8 @@ export function TimelineBar({
                     onClick={() => editor.groupLayers?.([selectedLayer.id])}
                     title="Wrap selected layer into an EmbedScene Group"
                   >
-                    ⊞ Group
+                    <GroupIcon size={11} />
+                    <span>Pre-comp</span>
                   </button>
                 ) : null}
               </div>
@@ -1006,7 +970,7 @@ export function TimelineBar({
         <div className="wm-transport-group">
           {sortedBookmarks.length > 0 && (
             <span className="wm-chip wm-mono" title="Clickable beat bookmarks on ruler">
-              ◆ {sortedBookmarks.length} Marks
+              <BookmarkIcon size={10} /> {sortedBookmarks.length} Marks
             </span>
           )}
           <div className="wm-segmented" role="group" aria-label="Timeline horizontal zoom">
@@ -1095,8 +1059,36 @@ export function TimelineBar({
             {/* Sticky Ruler */}
             <div className="wm-ruler-row">
               <div className="wm-gutter-head">
-                <span>Tracks ({reversedLayers.length})</span>
-                <span className="wm-mono">{(totalTime / 1000).toFixed(2)}s</span>
+                <div className="ae-tl-head-cols">
+                  {onToggleVisibility && (
+                    <span className="ae-tl-head-switch" title="Video visibility">
+                      <EyeIcon size={10} />
+                    </span>
+                  )}
+                  {editor && (
+                    <span className="ae-tl-head-switch" title="Layer lock">
+                      <LockIcon size={10} />
+                    </span>
+                  )}
+                  <span className="ae-tl-index wm-mono">#</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Source Name ({reversedLayers.length})
+                  </span>
+                  <span className="ae-tl-head-parent">FX / Parent</span>
+                </div>
+                {onGutterWidthChange && (
+                  <PanelSplitter
+                    orientation="vertical"
+                    label="Resize timeline layer column width"
+                    value={gutterWidth}
+                    min={180}
+                    max={480}
+                    direction={1}
+                    className="ae-tl-gutter-splitter"
+                    onChange={onGutterWidthChange}
+                    onReset={() => onResetGutterWidth?.()}
+                  />
+                )}
               </div>
 
               <div
@@ -1186,11 +1178,66 @@ export function TimelineBar({
                       onClick={() => onSelectLayer(layer.id)}
                       title={`${displayName} (${layer.tag})${locked ? ' · Locked' : ''}`}
                     >
+                      {onToggleVisibility && (
+                        <button
+                          type="button"
+                          className={`ae-tl-switch-btn ${hidden ? 'is-off' : ''}`}
+                          title={hidden ? 'Show layer video' : 'Hide layer video'}
+                          aria-label={hidden ? `Show ${displayName}` : `Hide ${displayName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleVisibility(layer);
+                          }}
+                        >
+                          {hidden ? <EyeOffIcon size={11} /> : <EyeIcon size={11} />}
+                        </button>
+                      )}
+
+                      {editor && (
+                        <button
+                          type="button"
+                          className={`ae-tl-switch-btn ${locked ? 'is-locked' : 'is-off'}`}
+                          title={locked ? 'Unlock layer' : 'Lock layer'}
+                          aria-label={locked ? `Unlock ${displayName}` : `Lock ${displayName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            editor.updateLayerMeta(layer.id, { locked: !locked });
+                          }}
+                        >
+                          {locked ? <LockIcon size={10} /> : <UnlockIcon size={10} />}
+                        </button>
+                      )}
+
+                      <span className="ae-tl-index wm-mono">{idx + 1}</span>
                       <span
-                        className="wm-track-dot"
+                        className="ae-tl-swatch"
                         style={{ backgroundColor: getTagColor(layer.tag) }}
                       />
                       <span className="wm-track-name">{displayName}</span>
+
+                      {layer.effects.length > 0 && (
+                        <button
+                          type="button"
+                          className="ae-tl-fx-pill wm-mono"
+                          title={`Inspect ${layer.effects.length} effect(s) on ${displayName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectLayer(layer.id);
+                            onOpenLayerEffects?.(layer.id);
+                          }}
+                        >
+                          {layer.effects.length}fx
+                        </button>
+                      )}
+
+                      {layer.parent && layer.parent !== '0' && (
+                        <span
+                          className="ae-tl-parent-pill wm-mono"
+                          title={`Parented to layer #${layer.parent}`}
+                        >
+                          P:{layer.parent.slice(-4)}
+                        </span>
+                      )}
                     </div>
 
                     <div
@@ -1267,7 +1314,7 @@ export function TimelineBar({
                         <div className="wm-clip-content">
                           {locked && (
                             <span className="wm-clip-lock-badge" aria-hidden="true">
-                              🔒
+                              <LockIcon size={10} />
                             </span>
                           )}
                           <span className="wm-clip-bar-text">{displayName}</span>

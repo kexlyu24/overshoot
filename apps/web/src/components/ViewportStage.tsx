@@ -27,6 +27,16 @@ import {
 } from '@web-motion/am-core';
 import type { LayerRenderState, RenderStats } from '@web-motion/am-render';
 import type { ProjectEditorActions } from '../editorTypes.js';
+import {
+  ArrowLeftIcon,
+  BulbIcon,
+  CheckerboardIcon,
+  ChevronRightIcon,
+  CompFromFootageIcon,
+  CompIcon,
+  CursorSelectIcon,
+  SlidersIcon,
+} from './AeIcons.js';
 import '../editor-stage-timeline.css';
 
 export type ViewportZoom = 'fit' | 0.5 | 1;
@@ -49,6 +59,14 @@ export interface ViewportStageProps {
   selectedLayerState?: LayerRenderState | null;
   editor?: ProjectEditorActions;
   onSelectLayer?: (layerId: string | null) => void;
+  showGizmo?: boolean;
+  showHud?: boolean;
+  effectCount?: number;
+  onToggleGizmo?: () => void;
+  onToggleHud?: () => void;
+  onCreateBlankProject?: () => void;
+  focused?: boolean;
+  onFocusPanel?: () => void;
 }
 
 const GIZMO_SUPPORTED_TAGS = new Set<string>([
@@ -270,10 +288,22 @@ export function ViewportStage({
   selectedLayerState,
   editor,
   onSelectLayer,
+  showGizmo: controlledShowGizmo,
+  showHud: controlledShowHud,
+  effectCount = 282,
+  onToggleGizmo,
+  onToggleHud,
+  onCreateBlankProject,
+  focused,
+  onFocusPanel,
 }: ViewportStageProps) {
   const [zoom, setZoom] = useState<ViewportZoom>('fit');
-  const [showHud, setShowHud] = useState(true);
-  const [showGizmo, setShowGizmo] = useState(true);
+  const [internalShowHud, setInternalShowHud] = useState(true);
+  const [internalShowGizmo, setInternalShowGizmo] = useState(true);
+  const showHud = controlledShowHud ?? internalShowHud;
+  const showGizmo = controlledShowGizmo ?? internalShowGizmo;
+  const handleToggleHud = onToggleHud ?? (() => setInternalShowHud((prev) => !prev));
+  const handleToggleGizmo = onToggleGizmo ?? (() => setInternalShowGizmo((prev) => !prev));
   const [showWarnings, setShowWarnings] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredCrumbIdx, setHoveredCrumbIdx] = useState<number | null>(null);
@@ -804,18 +834,48 @@ export function ViewportStage({
 
   return (
     <section
-      className="wm-viewport"
+      className={`ae-panel wm-viewport ${focused ? 'is-focused' : ''}`}
+      onPointerDown={onFocusPanel}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {/* AE Top Composition Panel Tab Bar */}
+      <div className="ae-panel-header">
+        <div className="ae-panel-tabs" role="tablist" aria-label="Composition tabs">
+          <div className="ae-panel-tab is-active" role="tab" aria-selected="true">
+            <CompIcon size={12} />
+            <span>
+              Composition {project ? `· ${projectName || 'Comp 1'}` : '(none)'}
+            </span>
+          </div>
+          {showSceneBreadcrumbs && sceneBreadcrumbs && (
+            <div
+              className="ae-panel-tab"
+              style={{ gap: 4, cursor: 'default', background: '#1e2838', color: '#a9d1ff' }}
+            >
+              <span>Group Depth {sceneBreadcrumbs.length - 1}</span>
+            </div>
+          )}
+        </div>
+        {project && (
+          <span
+            className="wm-mono"
+            style={{ fontSize: 10.5, color: 'var(--text-secondary)', paddingRight: 6 }}
+          >
+            {sceneWidth}×{sceneHeight} · {sceneFps} fps
+          </span>
+        )}
+      </div>
+
       <div className="wm-viewport-bar">
         <div className="wm-viewport-bar-group">
           <div className="wm-segmented" role="group" aria-label="Viewport zoom">
             <button
               type="button"
-              className={zoom === 'fit' ? 'is-active' : ''}
+              disabled={!project}
+              className={project && zoom === 'fit' ? 'is-active' : ''}
               onClick={() => setZoom('fit')}
               title="Fit viewport"
             >
@@ -823,7 +883,8 @@ export function ViewportStage({
             </button>
             <button
               type="button"
-              className={zoom === 0.5 ? 'is-active' : ''}
+              disabled={!project}
+              className={project && zoom === 0.5 ? 'is-active' : ''}
               onClick={() => setZoom(0.5)}
               title="50% actual size"
             >
@@ -831,7 +892,8 @@ export function ViewportStage({
             </button>
             <button
               type="button"
-              className={zoom === 1 ? 'is-active' : ''}
+              disabled={!project}
+              className={project && zoom === 1 ? 'is-active' : ''}
               onClick={() => setZoom(1)}
               title="100% actual size"
             >
@@ -839,7 +901,7 @@ export function ViewportStage({
             </button>
           </div>
           <span className="wm-viewport-info wm-mono">
-            {sceneWidth}×{sceneHeight} · {displayDimensions.scalePct}%
+            {project ? `${displayDimensions.scalePct}% · Full` : '—'}
           </span>
           {isRecording && (
             <span className="wm-rec-badge wm-mono">
@@ -852,63 +914,55 @@ export function ViewportStage({
         <div className="wm-viewport-bar-group">
           <button
             type="button"
-            className={`wm-gizmo-toggle-btn ${showGizmo ? 'is-active' : ''}`}
-            onClick={() => setShowGizmo((prev) => !prev)}
+            disabled={!project}
+            className={`wm-gizmo-toggle-btn ${project && showGizmo ? 'is-active' : ''}`}
+            onClick={handleToggleGizmo}
             title={
               showGizmo
                 ? 'Hide on-canvas transform gizmo (move, scale, rotate)'
                 : 'Show on-canvas transform gizmo'
             }
-            aria-pressed={showGizmo}
+            aria-pressed={Boolean(project && showGizmo)}
           >
-            <span className="wm-gizmo-toggle-glyph" aria-hidden="true">
-              ⊞
-            </span>
+            <CursorSelectIcon size={12} />
             <span>Gizmo</span>
           </button>
 
           <button
             type="button"
-            className={`wm-icon-btn ${checkerboard ? 'is-active' : ''}`}
+            disabled={!project}
+            className={`wm-icon-btn ${project && checkerboard ? 'is-active' : ''}`}
             onClick={onToggleCheckerboard}
-            title="Toggle transparency checkerboard"
-            aria-pressed={checkerboard}
+            title="Toggle transparency grid"
+            aria-label="Toggle transparency grid"
+            aria-pressed={Boolean(project && checkerboard)}
           >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <rect x="1" y="1" width="5" height="5" opacity="0.9" />
-              <rect x="6" y="6" width="5" height="5" opacity="0.9" />
-              <rect x="11" y="1" width="4" height="5" opacity="0.9" />
-              <rect x="1" y="11" width="5" height="4" opacity="0.9" />
-              <rect x="11" y="11" width="4" height="4" opacity="0.9" />
-              <rect x="6" y="1" width="5" height="5" opacity="0.25" />
-              <rect x="1" y="6" width="5" height="5" opacity="0.25" />
-              <rect x="11" y="6" width="4" height="5" opacity="0.25" />
-              <rect x="6" y="11" width="5" height="4" opacity="0.25" />
-            </svg>
+            <CheckerboardIcon size={13} />
           </button>
 
           <button
             type="button"
-            className={`wm-icon-btn ${showHud ? 'is-active' : ''}`}
-            onClick={() => setShowHud((prev) => !prev)}
-            title="Toggle real-time render HUD"
-            aria-pressed={showHud}
+            disabled={!project}
+            className={`wm-icon-btn ${project && showHud ? 'is-active' : ''}`}
+            onClick={handleToggleHud}
+            title="Toggle render telemetry HUD"
+            aria-label="Toggle render telemetry HUD"
+            aria-pressed={Boolean(project && showHud)}
           >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M7 9h4M7 13h10M7 17h6" />
-            </svg>
+            <SlidersIcon size={13} />
           </button>
+
+          <span
+            className="wm-mono"
+            style={{
+              fontSize: 11,
+              color: project ? 'var(--accent-bright)' : 'var(--text-muted)',
+              paddingLeft: 6,
+              borderLeft: '1px solid #2e2e2e',
+            }}
+          >
+            {project ? formatHudTimecode(currentTimeMs, sceneFps) : '00:00.00'}
+          </span>
         </div>
       </div>
 
@@ -916,24 +970,13 @@ export function ViewportStage({
         <div
           role="region"
           aria-label="EmbedScene group navigation"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            minHeight: 32,
-            padding: '4px 12px',
-            flexShrink: 0,
-            background:
-              'linear-gradient(90deg, rgba(20, 216, 163, 0.08) 0%, var(--bg-elevated) 45%, rgba(56, 189, 248, 0.08) 100%)',
-            borderBottom: '1px solid var(--border-subtle, var(--border-hairline))',
-          }}
+          className="ae-comp-breadcrumb-bar"
         >
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 8,
+              gap: 6,
               minWidth: 0,
               flex: 1,
               overflow: 'hidden',
@@ -942,60 +985,35 @@ export function ViewportStage({
             <button
               type="button"
               className="wm-tl-tool-btn"
-              style={{ height: 22, padding: '0 8px', flexShrink: 0 }}
+              style={{ height: 20, padding: '0 7px', flexShrink: 0 }}
               onClick={() => editor?.exitEmbedSceneToDepth?.(sceneBreadcrumbs.length - 2)}
               title={`Back to ${sceneBreadcrumbs[sceneBreadcrumbs.length - 2]?.label ?? 'parent scene'}`}
             >
-              ← Back
+              <ArrowLeftIcon size={11} />
+              <span>Back</span>
             </button>
 
-            <nav
-              aria-label="Scene breadcrumb trail"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                minWidth: 0,
-                overflowX: 'auto',
-                whiteSpace: 'nowrap',
-                scrollbarWidth: 'none',
-              }}
-            >
+            <nav aria-label="Scene breadcrumb trail" className="ae-comp-breadcrumb-trail">
               {sceneBreadcrumbs.map((crumb, idx) => {
                 const isCurrent = idx === sceneBreadcrumbs.length - 1;
-                const isHovered = hoveredCrumbIdx === idx;
                 return (
                   <span
                     key={`${crumb.layerId ?? 'root'}-${idx}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}
                   >
                     {idx > 0 && (
                       <span
                         aria-hidden="true"
-                        style={{ color: 'var(--text-muted)', fontSize: 12, lineHeight: 1 }}
+                        style={{ color: 'var(--text-muted)', display: 'inline-flex' }}
                       >
-                        ›
+                        <ChevronRightIcon size={10} />
                       </span>
                     )}
                     {isCurrent ? (
                       <span
                         aria-current="location"
                         title={crumb.label}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          padding: '2px 7px',
-                          borderRadius: 4,
-                          background: 'var(--accent-dim)',
-                          border: '1px solid rgba(20, 216, 163, 0.34)',
-                          color: 'var(--accent)',
-                          fontSize: 11.5,
-                          fontWeight: 650,
-                          maxWidth: 220,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
+                        className="ae-comp-crumb-current"
                       >
                         {crumb.label}
                       </span>
@@ -1003,25 +1021,8 @@ export function ViewportStage({
                       <button
                         type="button"
                         onClick={() => editor?.exitEmbedSceneToDepth?.(idx)}
-                        onMouseEnter={() => setHoveredCrumbIdx(idx)}
-                        onMouseLeave={() =>
-                          setHoveredCrumbIdx((prev) => (prev === idx ? null : prev))
-                        }
                         title={`Return to ${crumb.label}`}
-                        style={{
-                          padding: '2px 6px',
-                          borderRadius: 4,
-                          border: '1px solid transparent',
-                          background: isHovered ? 'var(--bg-hover)' : 'transparent',
-                          color: isHovered ? 'var(--text-primary)' : 'var(--text-secondary)',
-                          fontSize: 11.5,
-                          fontWeight: 550,
-                          maxWidth: 180,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          transition: 'background 110ms ease, color 110ms ease',
-                        }}
+                        className="ae-comp-crumb-btn"
                       >
                         {crumb.label}
                       </button>
@@ -1032,42 +1033,12 @@ export function ViewportStage({
             </nav>
           </div>
 
-          <span
-            className="wm-mono"
-            style={{
-              flexShrink: 0,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '2px 8px',
-              borderRadius: 999,
-              background: 'var(--cyan-dim)',
-              border: '1px solid rgba(56, 189, 248, 0.42)',
-              color: 'var(--cyan)',
-              fontSize: 10,
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <span
-              aria-hidden="true"
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: 'var(--accent)',
-                boxShadow: '0 0 6px var(--accent)',
-              }}
-            />
-            EDITING GROUP
-          </span>
+          <span className="ae-comp-group-badge wm-mono">Editing Group</span>
         </div>
       )}
 
       {showHud && project && (
-        <div className="wm-hud" style={showSceneBreadcrumbs ? { top: 82 } : undefined}>
+        <div className="wm-hud">
           <div className="wm-hud-strip wm-mono">
             <span className="wm-hud-metric is-accent">
               F <strong>{frameNumber}</strong>
@@ -1161,7 +1132,7 @@ export function ViewportStage({
             <div className={`wm-canvas-shell ${checkerboard ? 'is-checkerboard' : ''}`}>
               <canvas
                 ref={canvasRef}
-                aria-label={project ? `Web Motion canvas for ${projectName}` : 'Web Motion WebGL2 canvas'}
+                aria-label={project ? `Overshoot canvas for ${projectName}` : 'Overshoot WebGL 2 canvas'}
               />
             </div>
 
@@ -1430,53 +1401,57 @@ export function ViewportStage({
       </div>
 
       {!project && (
-        <div className="wm-empty-stage">
-          <div className="wm-empty-card">
-            <div className="wm-empty-emblem">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <polygon points="5 3 19 12 5 21 5 3" />
-              </svg>
-            </div>
-            <h2>Web Motion Studio</h2>
-            <p>
-              Drop an Alight Motion <span className="wm-mono">.xml</span> project or image, video,
-              and audio assets onto the viewport to start real-time WebGL2 playback.
-            </p>
-            <div className="wm-empty-actions">
+        <div className="wm-empty-stage" style={{ top: 26 }}>
+          <div className="ae-comp-empty">
+            <div className="ae-comp-empty-tiles">
               <button
                 type="button"
-                className="wm-btn wm-btn-primary"
+                className="ae-comp-tile"
+                onClick={() => onCreateBlankProject?.()}
+              >
+                <CompIcon size={44} strokeWidth={1.1} />
+                <span className="ae-comp-tile-label">New Composition</span>
+              </button>
+
+              <button
+                type="button"
+                className="ae-comp-tile"
                 onClick={() => emptyFileInputRef.current?.click()}
               >
-                Open AM XML
+                <CompFromFootageIcon size={44} strokeWidth={1.1} />
+                <span className="ae-comp-tile-label">Open AM XML Project</span>
               </button>
-              {hasLocalSample && (
-                <button
-                  type="button"
-                  className="wm-btn wm-btn-accent-outline"
-                  onClick={onLoadLocalSample}
-                >
-                  Load {sampleName ?? 'Local Sample'}
-                </button>
-              )}
-              <input
-                ref={emptyFileInputRef}
-                type="file"
-                accept=".xml,text/xml,application/xml"
-                className="wm-hidden-input"
-                onChange={handleEmptyXmlChange}
-              />
             </div>
+
+            {hasLocalSample && (
+              <button
+                type="button"
+                className="wm-btn wm-btn-accent-outline"
+                onClick={onLoadLocalSample}
+              >
+                Load {sampleName ?? 'Local Sample'}
+              </button>
+            )}
+
+            <div className="ae-comp-tip">
+              <span className="ae-comp-tip-icon">
+                <BulbIcon size={16} />
+              </span>
+              <div>
+                <span className="ae-comp-tip-title">Tip of the Day</span>
+                Drop an Alight Motion <span className="wm-mono">.xml</span> file anywhere on this
+                panel, then browse {effectCount} real-time WebGL 2 effects inside the{' '}
+                <strong>Effects &amp; Presets</strong> panel on the right.
+              </div>
+            </div>
+
+            <input
+              ref={emptyFileInputRef}
+              type="file"
+              accept=".xml,text/xml,application/xml"
+              className="wm-hidden-input"
+              onChange={handleEmptyXmlChange}
+            />
           </div>
         </div>
       )}

@@ -9,3 +9,5 @@ re/generated/
 samples/
 *.log
 .env*
+.impeccable/review/
+apps/web/.impeccable/review/

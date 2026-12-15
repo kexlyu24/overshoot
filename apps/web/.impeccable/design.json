@@ -1,0 +1,569 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T07:45:00Z",
+  "title": "Design System: Overshoot",
+  "extensions": {
+    "colorMeta": {
+      "spectrum-blue": {
+        "role": "primary",
+        "displayName": "Spectrum Blue",
+        "canonical": "#1473e6",
+        "tonalRamp": [
+          "oklch(22% 0.06 258)",
+          "oklch(32% 0.11 258)",
+          "oklch(44% 0.16 258)",
+          "oklch(55% 0.19 258)",
+          "oklch(65% 0.17 258)",
+          "oklch(76% 0.12 258)",
+          "oklch(86% 0.06 258)",
+          "oklch(95% 0.02 258)"
+        ]
+      },
+      "spectrum-blue-hover": {
+        "role": "primary",
+        "displayName": "Deep Spectrum Blue",
+        "canonical": "#0f62c7",
+        "tonalRamp": [
+          "oklch(20% 0.06 258)",
+          "oklch(30% 0.11 258)",
+          "oklch(40% 0.15 258)",
+          "oklch(50% 0.18 258)",
+          "oklch(62% 0.15 258)",
+          "oklch(74% 0.10 258)",
+          "oklch(85% 0.05 258)",
+          "oklch(94% 0.02 258)"
+        ]
+      },
+      "spectrum-blue-bright": {
+        "role": "primary",
+        "displayName": "Focus Electric Blue",
+        "canonical": "#4b9cf5",
+        "tonalRamp": [
+          "oklch(22% 0.05 253)",
+          "oklch(34% 0.10 253)",
+          "oklch(46% 0.14 253)",
+          "oklch(58% 0.16 253)",
+          "oklch(68% 0.16 253)",
+          "oklch(78% 0.11 253)",
+          "oklch(88% 0.06 253)",
+          "oklch(95% 0.02 253)"
+        ]
+      },
+      "selection-navy": {
+        "role": "primary",
+        "displayName": "Selection Slate Navy",
+        "canonical": "#1d324d",
+        "tonalRamp": [
+          "oklch(18% 0.03 252)",
+          "oklch(26% 0.05 252)",
+          "oklch(34% 0.06 252)",
+          "oklch(45% 0.07 252)",
+          "oklch(58% 0.06 252)",
+          "oklch(71% 0.05 252)",
+          "oklch(84% 0.03 252)",
+          "oklch(94% 0.01 252)"
+        ]
+      },
+      "app-badge-indigo": {
+        "role": "secondary",
+        "displayName": "Compositor Badge Indigo",
+        "canonical": "#151b38",
+        "tonalRamp": [
+          "oklch(16% 0.04 268)",
+          "oklch(23% 0.06 268)",
+          "oklch(34% 0.09 268)",
+          "oklch(46% 0.11 268)",
+          "oklch(59% 0.10 268)",
+          "oklch(72% 0.07 268)",
+          "oklch(85% 0.04 268)",
+          "oklch(94% 0.01 268)"
+        ]
+      },
+      "app-badge-border": {
+        "role": "secondary",
+        "displayName": "Compositor Cobalt Rim",
+        "canonical": "#4c6ef5",
+        "tonalRamp": [
+          "oklch(22% 0.07 268)",
+          "oklch(34% 0.13 268)",
+          "oklch(46% 0.18 268)",
+          "oklch(58% 0.20 268)",
+          "oklch(68% 0.17 268)",
+          "oklch(78% 0.11 268)",
+          "oklch(88% 0.06 268)",
+          "oklch(95% 0.02 268)"
+        ]
+      },
+      "linked-seafoam": {
+        "role": "secondary",
+        "displayName": "Linked Seafoam",
+        "canonical": "#4e9a7b",
+        "tonalRamp": [
+          "oklch(20% 0.04 162)",
+          "oklch(32% 0.06 162)",
+          "oklch(44% 0.08 162)",
+          "oklch(56% 0.09 162)",
+          "oklch(64% 0.09 162)",
+          "oklch(76% 0.07 162)",
+          "oklch(87% 0.04 162)",
+          "oklch(95% 0.01 162)"
+        ]
+      },
+      "warning-amber": {
+        "role": "secondary",
+        "displayName": "Cue Amber",
+        "canonical": "#e6a23c",
+        "tonalRamp": [
+          "oklch(24% 0.05 74)",
+          "oklch(36% 0.08 74)",
+          "oklch(48% 0.11 74)",
+          "oklch(62% 0.13 74)",
+          "oklch(74% 0.14 74)",
+          "oklch(83% 0.10 74)",
+          "oklch(90% 0.06 74)",
+          "oklch(96% 0.02 74)"
+        ]
+      },
+      "danger-rose": {
+        "role": "secondary",
+        "displayName": "Alert Rose",
+        "canonical": "#e34850",
+        "tonalRamp": [
+          "oklch(22% 0.07 20)",
+          "oklch(34% 0.12 20)",
+          "oklch(46% 0.16 20)",
+          "oklch(58% 0.18 20)",
+          "oklch(68% 0.15 20)",
+          "oklch(78% 0.10 20)",
+          "oklch(88% 0.05 20)",
+          "oklch(95% 0.02 20)"
+        ]
+      },
+      "label-precomp": {
+        "role": "tertiary",
+        "displayName": "Precomp Lavender",
+        "canonical": "#9c78c8",
+        "tonalRamp": [
+          "oklch(22% 0.05 303)",
+          "oklch(34% 0.08 303)",
+          "oklch(46% 0.11 303)",
+          "oklch(58% 0.12 303)",
+          "oklch(68% 0.11 303)",
+          "oklch(78% 0.08 303)",
+          "oklch(88% 0.04 303)",
+          "oklch(95% 0.01 303)"
+        ]
+      },
+      "label-text": {
+        "role": "tertiary",
+        "displayName": "Text Terracotta",
+        "canonical": "#c85a53",
+        "tonalRamp": [
+          "oklch(22% 0.05 24)",
+          "oklch(34% 0.09 24)",
+          "oklch(46% 0.12 24)",
+          "oklch(58% 0.13 24)",
+          "oklch(68% 0.11 24)",
+          "oklch(78% 0.08 24)",
+          "oklch(88% 0.04 24)",
+          "oklch(95% 0.01 24)"
+        ]
+      },
+      "label-audio": {
+        "role": "tertiary",
+        "displayName": "Audio Teal",
+        "canonical": "#3c948b",
+        "tonalRamp": [
+          "oklch(20% 0.04 182)",
+          "oklch(32% 0.06 182)",
+          "oklch(44% 0.08 182)",
+          "oklch(56% 0.09 182)",
+          "oklch(66% 0.08 182)",
+          "oklch(77% 0.06 182)",
+          "oklch(87% 0.03 182)",
+          "oklch(95% 0.01 182)"
+        ]
+      },
+      "label-camera": {
+        "role": "tertiary",
+        "displayName": "Camera Mauve",
+        "canonical": "#b86d8a",
+        "tonalRamp": [
+          "oklch(22% 0.04 352)",
+          "oklch(34% 0.07 352)",
+          "oklch(46% 0.09 352)",
+          "oklch(58% 0.10 352)",
+          "oklch(68% 0.09 352)",
+          "oklch(78% 0.06 352)",
+          "oklch(88% 0.03 352)",
+          "oklch(95% 0.01 352)"
+        ]
+      },
+      "label-null": {
+        "role": "tertiary",
+        "displayName": "Null Ochre",
+        "canonical": "#b88642",
+        "tonalRamp": [
+          "oklch(22% 0.04 75)",
+          "oklch(34% 0.07 75)",
+          "oklch(46% 0.09 75)",
+          "oklch(58% 0.10 75)",
+          "oklch(68% 0.09 75)",
+          "oklch(78% 0.06 75)",
+          "oklch(88% 0.03 75)",
+          "oklch(95% 0.01 75)"
+        ]
+      },
+      "label-media": {
+        "role": "tertiary",
+        "displayName": "Footage Steel Blue",
+        "canonical": "#4c82b8",
+        "tonalRamp": [
+          "oklch(21% 0.04 246)",
+          "oklch(33% 0.07 246)",
+          "oklch(45% 0.09 246)",
+          "oklch(58% 0.10 246)",
+          "oklch(68% 0.09 246)",
+          "oklch(78% 0.06 246)",
+          "oklch(88% 0.03 246)",
+          "oklch(95% 0.01 246)"
+        ]
+      },
+      "label-drawing": {
+        "role": "tertiary",
+        "displayName": "Drawing Orchid",
+        "canonical": "#c46c9c",
+        "tonalRamp": [
+          "oklch(22% 0.05 344)",
+          "oklch(34% 0.08 344)",
+          "oklch(46% 0.11 344)",
+          "oklch(59% 0.12 344)",
+          "oklch(69% 0.10 344)",
+          "oklch(79% 0.07 344)",
+          "oklch(88% 0.04 344)",
+          "oklch(95% 0.01 344)"
+        ]
+      },
+      "panel-seam": {
+        "role": "neutral",
+        "displayName": "Panel Seam Black",
+        "canonical": "#0a0a0a",
+        "tonalRamp": ["#0a0a0a", "#111111", "#161616", "#1d1d1d", "#262626", "#434343", "#8f8f8f", "#e3e3e3"]
+      },
+      "root-obsidian": {
+        "role": "neutral",
+        "displayName": "Root Obsidian",
+        "canonical": "#111111",
+        "tonalRamp": ["#0a0a0a", "#111111", "#161616", "#1d1d1d", "#262626", "#434343", "#8f8f8f", "#e3e3e3"]
+      },
+      "input-well": {
+        "role": "neutral",
+        "displayName": "Sunken Input Well",
+        "canonical": "#141414",
+        "tonalRamp": ["#0a0a0a", "#141414", "#1b1b1b", "#1d1d1d", "#262626", "#434343", "#8f8f8f", "#e3e3e3"]
+      },
+      "canvas-well": {
+        "role": "neutral",
+        "displayName": "Canvas Well Charcoal",
+        "canonical": "#161616",
+        "tonalRamp": ["#0a0a0a", "#141414", "#161616", "#1d1d1d", "#262626", "#434343", "#8f8f8f", "#e3e3e3"]
+      },
+      "chrome-bar": {
+        "role": "neutral",
+        "displayName": "Menu & Transport Charcoal",
+        "canonical": "#1b1b1b",
+        "tonalRamp": ["#0a0a0a", "#141414", "#1b1b1b", "#232323", "#2d2d2d", "#434343", "#8f8f8f", "#e3e3e3"]
+      },
+      "panel-body": {
+        "role": "neutral",
+        "displayName": "Docked Panel Matte",
+        "canonical": "#1d1d1d",
+        "tonalRamp": ["#0a0a0a", "#141414", "#1d1d1d", "#232323", "#2f2f2f", "#434343", "#b0b0b0", "#e3e3e3"]
+      },
+      "surface-dialog": {
+        "role": "neutral",
+        "displayName": "Dialog Surface Matte",
+        "canonical": "#1f1f1f",
+        "tonalRamp": ["#0a0a0a", "#141414", "#1f1f1f", "#262626", "#343434", "#434343", "#b0b0b0", "#e3e3e3"]
+      },
+      "toolbar-slate": {
+        "role": "neutral",
+        "displayName": "Toolbar & Header Slate",
+        "canonical": "#232323",
+        "tonalRamp": ["#0a0a0a", "#161616", "#1d1d1d", "#232323", "#2f2f2f", "#434343", "#b0b0b0", "#e3e3e3"]
+      },
+      "control-fill": {
+        "role": "neutral",
+        "displayName": "Raised Control Charcoal",
+        "canonical": "#262626",
+        "tonalRamp": ["#0a0a0a", "#161616", "#1d1d1d", "#262626", "#343434", "#545454", "#b0b0b0", "#e3e3e3"]
+      },
+      "hairline-border": {
+        "role": "neutral",
+        "displayName": "Hairline Seam Gray",
+        "canonical": "#2d2d2d",
+        "tonalRamp": ["#0a0a0a", "#161616", "#232323", "#2d2d2d", "#434343", "#666666", "#b0b0b0", "#e3e3e3"]
+      },
+      "control-hover": {
+        "role": "neutral",
+        "displayName": "Hover Charcoal",
+        "canonical": "#2f2f2f",
+        "tonalRamp": ["#0a0a0a", "#161616", "#232323", "#2f2f2f", "#434343", "#666666", "#b0b0b0", "#e3e3e3"]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Strong Control Rim",
+        "canonical": "#434343",
+        "tonalRamp": ["#111111", "#1d1d1d", "#2d2d2d", "#434343", "#5c5c5c", "#8f8f8f", "#b0b0b0", "#e3e3e3"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Primary Ink",
+        "canonical": "#e3e3e3",
+        "tonalRamp": ["#111111", "#262626", "#434343", "#666666", "#8f8f8f", "#b0b0b0", "#e3e3e3", "#ffffff"]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#b0b0b0",
+        "tonalRamp": ["#111111", "#262626", "#434343", "#666666", "#8f8f8f", "#b0b0b0", "#d4d4d4", "#f0f0f0"]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Metadata Ink",
+        "canonical": "#8f8f8f",
+        "tonalRamp": ["#111111", "#262626", "#434343", "#666666", "#8f8f8f", "#b0b0b0", "#d4d4d4", "#f0f0f0"]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Home Screen view headings (Welcome to Overshoot, Composition Settings, Custom Fonts)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Home Screen section titles and modal headers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base desktop copy, Home navigation items, and empty-state guidance."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Dense desktop buttons, menu items, workspace tabs, bin rows, and effect tree rows."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase table column headers, Project bin headers, Inspector section bars, and menu section dividers."
+      },
+      "mono": {
+        "displayName": "Mono Telemetry",
+        "purpose": "Tabular-numeral SMPTE timecodes, frame counters, coordinates, dimensions, and layer indices."
+      }
+    },
+    "shadows": [
+      {
+        "name": "canvas-frame",
+        "value": "0 10px 30px rgba(0, 0, 0, 0.55)",
+        "purpose": "Grounds the active WebGL 2 composition frame inside the #161616 canvas well."
+      },
+      {
+        "name": "gizmo-readout",
+        "value": "0 6px 18px rgba(0, 0, 0, 0.7)",
+        "purpose": "Separates live on-canvas POS / SCALE / ROT coordinate pills above footage."
+      },
+      {
+        "name": "toast",
+        "value": "0 8px 24px rgba(0, 0, 0, 0.65)",
+        "purpose": "Lifts transient status and error banners over Home and Editor surfaces."
+      },
+      {
+        "name": "menu-dropdown",
+        "value": "0 10px 28px rgba(0, 0, 0, 0.72)",
+        "purpose": "Detaches desktop menu bar dropdowns above the docked workspace."
+      },
+      {
+        "name": "modal-dialog",
+        "value": "0 18px 50px rgba(0, 0, 0, 0.78)",
+        "purpose": "Elevates matte modal dialogs over the opaque dark backdrop."
+      }
+    ],
+    "motion": [
+      {
+        "name": "duration-micro",
+        "value": "90ms",
+        "purpose": "Top menu triggers and toolbar icon button hover transitions."
+      },
+      {
+        "name": "duration-fast",
+        "value": "100ms",
+        "purpose": "Recent Projects table row hover feedback."
+      },
+      {
+        "name": "duration-control",
+        "value": "110ms",
+        "purpose": "Standard matte buttons, Home CTAs, preset cards, and Recent grid cards."
+      },
+      {
+        "name": "duration-panel",
+        "value": "120ms",
+        "purpose": "Empty-state composition tiles and Effects & Presets category chevron rotation."
+      },
+      {
+        "name": "ease-standard",
+        "value": "ease",
+        "purpose": "Default deceleration curve for all matte desktop state transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-timeline",
+        "value": "1180px"
+      },
+      {
+        "name": "narrow-desktop",
+        "value": "1120px"
+      },
+      {
+        "name": "tablet-timeline",
+        "value": "1024px"
+      },
+      {
+        "name": "collapsed-shell",
+        "value": "860px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-emphasis Spectrum Blue action used for Export, New Composition, and dialog confirmation.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 10.5V2.5\"/><path d=\"M5 5.2 8 2.2l3 3\"/><path d=\"M2.5 10.2v3.3h11v-3.3\"/></svg><span>Export</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: var(--ae-radius, 3px); border: 1px solid var(--accent, #1473e6); background: var(--accent, #1473e6); color: #ffffff; font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: background 110ms ease, border-color 110ms ease; } .ds-btn-primary:hover { background: var(--accent-hover, #0f62c7); border-color: var(--accent-hover, #0f62c7); } .ds-btn-primary:active { background: #0c53ab; } .ds-btn-primary:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Matte Control Button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Default neutral desktop button for workspace actions, row actions, and secondary dialog controls.",
+      "html": "<button type=\"button\" class=\"ds-btn-default\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2\" y=\"2.8\" width=\"12\" height=\"10.4\" rx=\"1\"/><circle cx=\"6.2\" cy=\"8.2\" r=\"2.1\"/><path d=\"m8.2 10.6 2.6-4.8 2.2 4.8H8.2z\"/></svg><span>Go to Composition</span></button>",
+      "css": ".ds-btn-default { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: var(--ae-radius, 3px); border: 1px solid var(--border-strong, #434343); background: var(--bg-elevated, #262626); color: var(--text-primary, #e3e3e3); font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); font-size: 11.5px; font-weight: 500; cursor: pointer; transition: background 110ms ease, border-color 110ms ease, color 110ms ease; } .ds-btn-default:hover { background: #343434; border-color: #545454; } .ds-btn-default:active { background: #202020; } .ds-btn-default:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Toolbar Icon Button",
+      "kind": "button",
+      "refersTo": "button-tool",
+      "description": "Compact 26x24px tool trigger inside the After Effects Tools strip with active Spectrum Blue state.",
+      "html": "<div class=\"ds-toolbar-strip\"><button type=\"button\" class=\"ds-tool-btn is-active\" aria-pressed=\"true\" title=\"Selection tool\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" aria-hidden=\"true\"><path d=\"M4 2.2v10.6l2.8-2.6 2.1 3.6 1.5-.8-2.1-3.6h3.7L4 2.2z\" fill=\"currentColor\" stroke=\"none\"/></svg></button><button type=\"button\" class=\"ds-tool-btn\" title=\"Rectangle tool\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2.5\" y=\"3.2\" width=\"11\" height=\"9.6\" rx=\"1\"/></svg></button><button type=\"button\" class=\"ds-tool-btn\" title=\"Type tool\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3.2 4V2.8h9.6V4\"/><path d=\"M8 2.8v10.4\"/><path d=\"M5.8 13.2h4.4\"/></svg></button></div>",
+      "css": ".ds-toolbar-strip { display: inline-flex; align-items: center; gap: 3px; padding: 4px 6px; background: var(--bg-panel-header, #232323); border: 1px solid var(--border-panel, #0a0a0a); } .ds-tool-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 2px; background: transparent; color: #c8c8c8; cursor: pointer; transition: background 90ms ease, color 90ms ease, border-color 90ms ease; } .ds-tool-btn:hover { background: #333333; color: #ffffff; } .ds-tool-btn.is-active { background: var(--accent, #1473e6); border-color: var(--accent-bright, #4b9cf5); color: #ffffff; } .ds-tool-btn:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Sunken Search Input",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "Recessed 22px search field used in Project Bin, Effects & Presets tree, and Home Recent Projects.",
+      "html": "<div class=\"ds-search-box\"><span class=\"ds-search-icon\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"7\" cy=\"7\" r=\"4.4\"/><path d=\"m10.4 10.4 3.2 3.2\"/></svg></span><input class=\"ds-search-input\" type=\"search\" placeholder=\"Search 315 effects…\" aria-label=\"Search effects\" /></div>",
+      "css": ".ds-search-box { position: relative; width: 220px; display: flex; align-items: center; } .ds-search-icon { position: absolute; left: 7px; color: var(--text-muted, #8f8f8f); pointer-events: none; display: inline-flex; } .ds-search-input { width: 100%; height: 22px; padding: 0 7px 0 24px; border-radius: 2px; border: 1px solid #333333; background: var(--bg-input, #141414); color: var(--text-primary, #e3e3e3); caret-color: var(--accent-bright, #4b9cf5); font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); font-size: 11px; outline: none; } .ds-search-input::placeholder { color: var(--text-muted, #8f8f8f); } .ds-search-input:focus, .ds-search-input:focus-visible { border-color: var(--accent-bright, #4b9cf5); outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Media Status Pill",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "Compact monospace status badge communicating linked, synthetic, or missing project media.",
+      "html": "<div class=\"ds-pill-row\"><button type=\"button\" class=\"ds-pill is-ok\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.6 9.4 9.4 6.6\"/><path d=\"M8.5 4.8 10 3.3a2.4 2.4 0 0 1 3.4 3.4l-1.5 1.5\"/><path d=\"M7.5 11.2 6 12.7a2.4 2.4 0 0 1-3.4-3.4l1.5-1.5\"/></svg><span>4/4 Linked</span></button><button type=\"button\" class=\"ds-pill is-warn\"><span>1 Missing</span></button></div>",
+      "css": ".ds-pill-row { display: inline-flex; gap: 6px; } .ds-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--ae-radius, 3px); border: 1px solid var(--border-strong, #434343); background: #242424; color: var(--text-secondary, #b0b0b0); font-family: var(--font-mono, 'Cascadia Code', monospace); font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 500; cursor: pointer; transition: background 110ms ease, border-color 110ms ease; } .ds-pill.is-ok { background: rgba(78, 154, 123, 0.16); border-color: rgba(78, 154, 123, 0.45); color: #9ad8bc; } .ds-pill.is-warn { background: var(--amber-dim, rgba(230, 162, 60, 0.16)); border-color: rgba(230, 162, 60, 0.48); color: #f4cb7c; } .ds-pill:hover { filter: brightness(1.12); } .ds-pill:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Docked Panel Tab Strip",
+      "kind": "nav",
+      "refersTo": "panel-tab",
+      "description": "26px After Effects panel header with square tabs, count badges, and a 2px top Focus Electric Blue bar.",
+      "html": "<div class=\"ds-panel-header\" role=\"tablist\"><button type=\"button\" role=\"tab\" aria-selected=\"true\" class=\"ds-panel-tab is-active\"><span>Project</span><span class=\"ds-panel-count\">6</span></button><button type=\"button\" role=\"tab\" aria-selected=\"false\" class=\"ds-panel-tab\"><span>Effect Controls</span><span class=\"ds-panel-count\">3</span></button></div>",
+      "css": ".ds-panel-header { display: flex; align-items: stretch; height: 26px; background: #191919; border: 1px solid #2b2b2b; font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); } .ds-panel-tab { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 10px; border: none; border-right: 1px solid #262626; background: transparent; color: var(--text-secondary, #b0b0b0); font-size: 11px; font-weight: 500; cursor: pointer; } .ds-panel-tab:hover { color: var(--text-primary, #e3e3e3); background: #222222; } .ds-panel-tab.is-active { background: var(--bg-panel, #1d1d1d); color: #ffffff; } .ds-panel-tab.is-active::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--accent-bright, #4b9cf5); } .ds-panel-count { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: 10px; padding: 0 4px; background: #2a2a2a; color: var(--text-secondary, #b0b0b0); border-radius: 2px; } .ds-panel-tab.is-active .ds-panel-count { background: var(--accent-dim, rgba(20, 115, 230, 0.22)); color: #a9d1ff; } .ds-panel-tab:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Workspace Switcher",
+      "kind": "nav",
+      "refersTo": "workspace-tab",
+      "description": "Top-right toolbar workspace layout tabs (Standard, Effects, Compact) with 2px bottom active indicator.",
+      "html": "<div class=\"ds-ws-tabs\" role=\"tablist\"><button type=\"button\" role=\"tab\" aria-selected=\"true\" class=\"ds-ws-tab is-active\">Standard</button><button type=\"button\" role=\"tab\" aria-selected=\"false\" class=\"ds-ws-tab\">Effects</button><button type=\"button\" role=\"tab\" aria-selected=\"false\" class=\"ds-ws-tab\">Compact</button></div>",
+      "css": ".ds-ws-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; background: var(--bg-panel-header, #232323); font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); } .ds-ws-tab { position: relative; height: 26px; padding: 0 9px; border: none; border-radius: 2px; background: transparent; color: var(--text-secondary, #b0b0b0); font-size: 11.5px; font-weight: 500; cursor: pointer; } .ds-ws-tab:hover { color: #ffffff; background: rgba(255, 255, 255, 0.05); } .ds-ws-tab.is-active { color: #ffffff; } .ds-ws-tab.is-active::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: 1px; height: 2px; background: var(--accent-bright, #4b9cf5); } .ds-ws-tab:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; }"
+    },
+    {
+      "name": "Composition Preset Card",
+      "kind": "card",
+      "refersTo": "preset-card",
+      "description": "Home Screen quick-start aspect-ratio card pairing a proportional frame graphic with tabular resolution metadata.",
+      "html": "<button type=\"button\" class=\"ds-preset-card\"><span class=\"ds-preset-well\" aria-hidden=\"true\"><span class=\"ds-preset-frame\"></span></span><span class=\"ds-preset-info\"><span class=\"ds-preset-title\">Portrait 9:16</span><span class=\"ds-preset-meta\">1080×1920 · 60 fps · 5s</span></span></button>",
+      "css": ".ds-preset-card { display: flex; align-items: center; gap: 12px; padding: 11px 12px; background: var(--bg-panel, #1d1d1d); border: 1px solid var(--border-hairline, #2d2d2d); border-radius: var(--ae-radius, 3px); color: var(--text-primary, #e3e3e3); text-align: left; cursor: pointer; font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); transition: background 110ms ease, border-color 110ms ease; } .ds-preset-card:hover { background: #252525; border-color: var(--accent-bright, #4b9cf5); } .ds-preset-card:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; } .ds-preset-well { width: 34px; height: 34px; display: grid; place-items: center; background: var(--bg-input, #141414); border: 1px solid #2f2f2f; border-radius: 2px; flex-shrink: 0; } .ds-preset-frame { width: 13px; height: 22px; border: 1.5px solid #8a8a8a; background: rgba(75, 156, 245, 0.14); transition: border-color 110ms ease; } .ds-preset-card:hover .ds-preset-frame { border-color: var(--accent-bright, #4b9cf5); } .ds-preset-info { display: flex; flex-direction: column; gap: 2px; } .ds-preset-title { font-size: 12px; font-weight: 600; color: #ececec; } .ds-preset-meta { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--text-secondary, #b0b0b0); }"
+    },
+    {
+      "name": "AE Timeline Layer Row",
+      "kind": "custom",
+      "refersTo": "timeline-track-row",
+      "description": "Signature 24px After Effects track row uniting Eye/Lock switches, layer swatch, FX count pill, and colored clip bar.",
+      "html": "<div class=\"ds-tl-row is-selected\"><div class=\"ds-tl-gutter\"><button type=\"button\" class=\"ds-tl-switch\" aria-label=\"Toggle visibility\"><svg width=\"11\" height=\"11\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z\"/><circle cx=\"8\" cy=\"8\" r=\"1.8\"/></svg></button><button type=\"button\" class=\"ds-tl-switch is-off\" aria-label=\"Lock layer\"><svg width=\"10\" height=\"10\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3.4\" y=\"7.2\" width=\"9.2\" height=\"6.4\" rx=\"1\"/><path d=\"M5.4 7.2V5.3a2.6 2.6 0 0 1 4.9-1.2\"/></svg></button><span class=\"ds-tl-idx\">1</span><span class=\"ds-tl-swatch\"></span><span class=\"ds-tl-name\">Precomp Hero</span><button type=\"button\" class=\"ds-tl-fx\">4fx</button></div><div class=\"ds-tl-lane\"><div class=\"ds-tl-clip\">Precomp Hero</div></div></div>",
+      "css": ".ds-tl-row { display: flex; align-items: stretch; height: 24px; background: rgba(20, 115, 230, 0.16); border-bottom: 1px solid #232323; font-family: var(--font-sans, 'Segoe UI', system-ui, sans-serif); } .ds-tl-gutter { width: 224px; padding: 0 6px; display: flex; align-items: center; gap: 4px; background: #1e324d; border-right: 1px solid #2e2e2e; flex-shrink: 0; } .ds-tl-switch { width: 18px; height: 18px; padding: 0; border: none; border-radius: 2px; background: transparent; color: #dce9f7; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; } .ds-tl-switch.is-off { color: #6c84a3; } .ds-tl-switch:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; } .ds-tl-switch:focus-visible { outline: 1.5px solid var(--accent-bright, #4b9cf5); outline-offset: -1px; } .ds-tl-idx { width: 16px; text-align: right; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: 10px; color: #c8daef; } .ds-tl-swatch { width: 8px; height: 12px; border-radius: 1px; background: #9c78c8; flex-shrink: 0; } .ds-tl-name { font-size: 11px; color: #ffffff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-tl-fx { margin-left: auto; padding: 0 4px; height: 15px; border: 1px solid #3c3c3c; border-radius: 2px; background: #252525; color: #9dc8ff; font-family: var(--font-mono, monospace); font-size: 9.5px; font-weight: 600; cursor: pointer; } .ds-tl-fx:hover { background: var(--accent, #1473e6); border-color: var(--accent, #1473e6); color: #ffffff; } .ds-tl-lane { position: relative; flex: 1; min-width: 140px; } .ds-tl-clip { position: absolute; left: 8%; width: 72%; top: 3px; bottom: 3px; padding: 0 7px; border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.14); background: #775ba1; color: #ffffff; font-size: 10.5px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Matte Compositing Bay",
+    "overview": "Overshoot treats the browser viewport as a calibrated desktop motion-graphics workstation modeled directly on Adobe After Effects. Every panel, menu strip, inspector section, and timeline lane recedes into glare-free neutral charcoal so that the live WebGL 2 composition canvas, color grading, and frame-accurate keyframe timing hold uninterrupted visual priority during dim-room editing sessions.\n\nThe system pairs two tightly linked surfaces within a single 100vw by 100vh shell that keeps the WebGL 2 `<canvas>` mounted underneath: a structured **Home Screen** (`236px` navigation rail + composition preset strip + sortable IndexedDB Recent Projects table/grid) and a 4-band docked **After Effects Workspace** (Menu Bar, Tools & Workspace Switcher strip, 3-column docked middle stage, and full-width bottom Timeline). Surfaces separate through razor-sharp 1px seams and subtle luminance steps rather than soft cards, glass blur, or decorative gradients.",
+    "keyCharacteristics": [
+      "Glare-free neutral matte charcoal strata (`#0a0a0a` seams through `#2f2f2f` hover states) with zero colored chrome tinting at rest.",
+      "Single Spectrum Blue interactive focus language (`#1473e6` solid fills, `#0f62c7` hover, `#4b9cf5` active edges, timecodes, playhead, and gizmo geometry).",
+      "Compact desktop density (`10.5px–13px` UI type, `22px–26px` control heights, `24px` timeline rows) engineered for 1280px–2560px desktop viewports.",
+      "Crisp 16×16 stroke SVG iconography (`1.35px` round strokes) across every toolbar, switch, and navigation affordance—zero emoji or unicode glyph substitutes.",
+      "Tabular monospace alignment strictly for SMPTE timecodes, frame indices, pixel dimensions, and transform telemetry."
+    ],
+    "rules": [
+      {
+        "name": "The Neutral Surround Rule",
+        "body": "Docked panels and chrome bars stay strictly achromatic (`#0a0a0a`–`#2f2f2f`). Never introduce tinted slate-blue panels or ambient glow backdrops that skew color perception around the WebGL 2 composition canvas.",
+        "section": "colors"
+      },
+      {
+        "name": "The Single Focus Voice Rule",
+        "body": "Spectrum Blue (`#1473e6` / `#4b9cf5`) is the sole interactive focus and selection accent across both Home and Editor. Categorical layer hues are strictly confined to layer swatches, timeline clip bars, and inspector type badges.",
+        "section": "colors"
+      },
+      {
+        "name": "The Zero-Jitter Telemetry Rule",
+        "body": "Every live timecode, frame counter, coordinate, duration, and resolution readout uses `.wm-mono` (`--font-mono` with `tabular-nums`) so scrubbing at 60 fps never shifts horizontal layout.",
+        "section": "typography"
+      },
+      {
+        "name": "The Compact Chrome Cap Rule",
+        "body": "Editor chrome typography never exceeds `12px`. Reserve `13px–20px` headings strictly for the Home Screen and modal dialog titles.",
+        "section": "typography"
+      },
+      {
+        "name": "The Persistent Canvas Rule",
+        "body": "Never unmount the Editor shell when displaying the Home Screen; overlay Home at `z-index: 60` and hide the workspace with `visibility: hidden` so WebGL 2 state survives every navigation round-trip.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-Dock, Opaque-Overlay Rule",
+        "body": "Docked panels, tabs, toolbars, and buttons are flat (`box-shadow: none`). Floating menus, toasts, readouts, and modals use solid dark matte fills with neutral black drop shadows and zero glassmorphism (`backdrop-filter: none`).",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep every docked panel surface within the neutral matte charcoal ladder (`#111111`–`#262626`) separated by `2px` `#0a0a0a` gutters and `1px` borders, reserving `#1473e6` border highlights for the single currently focused panel.",
+      "Do use `--accent` (`#1473e6`) for solid primary button fills with `#ffffff` text and `--accent-bright` (`#4b9cf5`) for thin indicators (`1.5px–2px` lines, focus rings, active tab bars, timecodes, playhead, and gizmo vectors).",
+      "Do apply `.wm-mono` (`--font-mono` + `tabular-nums`) to every timecode, frame counter, coordinate, dimension, fps readout, and numerical badge.",
+      "Do draw all UI icons through `AeIcons.tsx` on a `16×16` viewBox with `1.35px` rounded strokes so toolbar, switch, and Home icons share uniform visual weight.",
+      "Do keep interactive radii within `0px–4px` (`0px` docked panels/canvas, `2px` micro-controls/tracks, `3px` standard buttons/cards, `4px` modals/brand badge).",
+      "Do keep the WebGL 2 Editor shell mounted behind the Home Screen so switching between Home and Editor never drops GPU textures or audio buffers."
+    ],
+    "donts": [
+      "Don't introduce glassmorphism (`backdrop-filter: blur`), neon green/teal accents, or colored outer glow halos on docked chrome, panels, or controls.",
+      "Don't use pill-shaped (`999px`) buttons or oversized rounded cards (`>= 8px` radius) inside the desktop workspace or Home Screen.",
+      "Don't substitute unicode emojis or text characters for UI icons (such as eye, lock, play, folder, or keyframe symbols).",
+      "Don't apply categorical layer-label colors (lavender, terracotta, ochre, seafoam, mauve, orchid) to general navigation, buttons, or panel chrome outside layer chips, timeline clip bars, and inspector type badges.",
+      "Don't ship decorative non-functional After Effects toolbar buttons or dead menu entries; every visible control must trigger a real Overshoot action."
+    ]
+  }
+}

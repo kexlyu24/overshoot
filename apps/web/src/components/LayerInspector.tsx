@@ -38,7 +38,19 @@ import type {
   ProjectEditorActions,
   TransformPropName,
 } from '../editorTypes';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CurveIcon,
+  DuplicateIcon,
+  KeyframeIcon,
+} from './AeIcons.js';
 import '../editor-inspector.css';
+
+export type LayerInspectorPanelMode = 'full' | 'layers' | 'properties' | 'effects';
 
 export interface LayerInspectorProps {
   project: AmProject | null;
@@ -51,6 +63,8 @@ export interface LayerInspectorProps {
   onToggleVisibility: (layer: AmLayer) => void;
   onSeek: (timeMs: number) => void;
   editor?: ProjectEditorActions;
+  panelMode?: LayerInspectorPanelMode;
+  includeEffectsInProperties?: boolean;
 }
 
 type InspectorTab = 'layers' | 'inspector';
@@ -711,7 +725,7 @@ function KeyframeControls({
           title="Jump to previous keyframe"
           aria-label="Previous keyframe"
         >
-          ‹
+          <ChevronLeftIcon size={10} />
         </button>
       )}
 
@@ -731,7 +745,7 @@ function KeyframeControls({
         }
         aria-label="Toggle keyframe"
       >
-        ◆
+        <KeyframeIcon size={10} />
       </button>
 
       {analysis.hasKeyframes && (
@@ -743,7 +757,7 @@ function KeyframeControls({
           title="Jump to next keyframe"
           aria-label="Next keyframe"
         >
-          ›
+          <ChevronRightIcon size={10} />
         </button>
       )}
 
@@ -756,7 +770,7 @@ function KeyframeControls({
           title={`Edit easing curve (${analysis.interval.currentEasing})`}
           aria-label="Edit easing curve"
         >
-          ∿
+          <CurveIcon size={11} />
         </button>
       )}
     </div>
@@ -826,11 +840,18 @@ export function LayerInspector({
   onToggleVisibility,
   onSeek,
   editor,
+  panelMode = 'full',
+  includeEffectsInProperties = true,
 }: LayerInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('layers');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedEffects, setExpandedEffects] = useState<Record<string, boolean>>({});
   const [scaleLocked, setScaleLocked] = useState(true);
+  const effectiveTab: InspectorTab =
+    panelMode === 'layers' ? 'layers' : panelMode === 'full' ? activeTab : 'inspector';
+  const showPropertiesSections = panelMode !== 'effects';
+  const showEffectsSection =
+    panelMode === 'effects' || panelMode === 'full' || includeEffectsInProperties;
   const [copiedFxKey, setCopiedFxKey] = useState<string | null>(null);
 
   const prevSelectedLayerIdRef = useRef<string | null>(null);
@@ -1337,7 +1358,10 @@ export function LayerInspector({
             <span className="wme-prop-label" title={`${paramLabel} (${paramId})`}>
               {paramLabel}
             </span>
-            {paramDef?.type && <span className="wme-prop-unit wm-mono">{paramDef.type}</span>}
+            {paramDef?.type &&
+              !paramLabel.toLowerCase().includes(paramDef.type.toLowerCase()) && (
+                <span className="wme-prop-unit wm-mono">{paramDef.type}</span>
+              )}
           </div>
           <KeyframeControls
             analysis={kfAnalysis}
@@ -1355,37 +1379,39 @@ export function LayerInspector({
 
   return (
     <aside className="wm-inspector-pane">
-      <div className="wm-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'layers'}
-          className={`wm-tab ${activeTab === 'layers' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('layers')}
-        >
-          Layers
-          {project && (
-            <span className="wm-tab-count wm-mono">
-              {activeLayerCount}/{project.layers.length}
-            </span>
-          )}
-        </button>
+      {panelMode === 'full' && (
+        <div className="wm-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'layers'}
+            className={`wm-tab ${activeTab === 'layers' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('layers')}
+          >
+            Layers
+            {project && (
+              <span className="wm-tab-count wm-mono">
+                {activeLayerCount}/{project.layers.length}
+              </span>
+            )}
+          </button>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'inspector'}
-          className={`wm-tab ${activeTab === 'inspector' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('inspector')}
-        >
-          Inspector
-          {selectedLayer && selectedLayer.effects.length > 0 && (
-            <span className="wm-tab-count wm-mono">{selectedLayer.effects.length} fx</span>
-          )}
-        </button>
-      </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'inspector'}
+            className={`wm-tab ${activeTab === 'inspector' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('inspector')}
+          >
+            Inspector
+            {selectedLayer && selectedLayer.effects.length > 0 && (
+              <span className="wm-tab-count wm-mono">{selectedLayer.effects.length} fx</span>
+            )}
+          </button>
+        </div>
+      )}
 
-      {activeTab === 'layers' ? (
+      {effectiveTab === 'layers' ? (
         <>
           {project && (
             <>
@@ -1570,7 +1596,7 @@ export function LayerInspector({
                               aria-label="Move layer up"
                               onClick={() => editor?.reorderLayer(layer.id, 'up')}
                             >
-                              ↑
+                              <ArrowUpIcon size={11} />
                             </button>
                             <button
                               type="button"
@@ -1580,7 +1606,7 @@ export function LayerInspector({
                               aria-label="Move layer down"
                               onClick={() => editor?.reorderLayer(layer.id, 'down')}
                             >
-                              ↓
+                              <ArrowDownIcon size={11} />
                             </button>
                             <button
                               type="button"
@@ -1589,7 +1615,7 @@ export function LayerInspector({
                               aria-label="Duplicate layer"
                               onClick={() => editor?.duplicateLayer(layer.id)}
                             >
-                              ⧉
+                              <DuplicateIcon size={11} />
                             </button>
                             <button
                               type="button"
@@ -1598,7 +1624,7 @@ export function LayerInspector({
                               aria-label="Delete layer"
                               onClick={() => editor?.deleteLayer(layer.id)}
                             >
-                              ✕
+                              <CloseIcon size={11} />
                             </button>
                           </div>
                         )}
@@ -1655,6 +1681,24 @@ export function LayerInspector({
             </div>
           ) : (
             <div className="wm-insp-stack">
+              {panelMode === 'effects' && (
+                <div className="wm-insp-head" style={{ padding: '7px 8px' }}>
+                  <div className="wm-insp-head-top">
+                    <span className={`wm-tag ${getTagBadgeClass(selectedLayer.tag)}`}>
+                      {selectedLayer.tag}
+                    </span>
+                    <span className="wm-insp-title" style={{ flex: 1 }}>
+                      {selectedLayer.label || `Layer #${selectedLayer.id}`}
+                    </span>
+                    <span className="wm-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                      {selectedLayer.effects.length} FX
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {showPropertiesSections && (
+                <>
               {/* Layer Identity & Metadata Header */}
               <div className="wm-insp-head">
                 <div className="wm-insp-head-top">
@@ -2700,8 +2744,11 @@ export function LayerInspector({
                   );
                 })()}
               </div>
+                </>
+              )}
 
               {/* Dynamic Effect Stack Card */}
+              {showEffectsSection && (
               <div className="wm-insp-section">
                 <div className="wm-insp-section-title">
                   <span>Effect Stack ({selectedLayer.effects.length})</span>
@@ -2821,7 +2868,9 @@ export function LayerInspector({
                                 {friendlyName}
                               </span>
                               {keyedCount > 0 && (
-                                <span className="wm-chip wm-chip-kf wm-mono">◆ {keyedCount}</span>
+                                <span className="wm-chip wm-chip-kf wm-mono">
+                                  <KeyframeIcon size={9} /> {keyedCount}
+                                </span>
                               )}
                             </button>
 
@@ -2904,7 +2953,7 @@ export function LayerInspector({
                                   editor?.reorderEffect(selectedLayer.id, fxIdx, fxIdx - 1)
                                 }
                               >
-                                ↑
+                                <ArrowUpIcon size={11} />
                               </button>
 
                               <button
@@ -2917,7 +2966,7 @@ export function LayerInspector({
                                   editor?.reorderEffect(selectedLayer.id, fxIdx, fxIdx + 1)
                                 }
                               >
-                                ↓
+                                <ArrowDownIcon size={11} />
                               </button>
 
                               <button
@@ -2928,7 +2977,7 @@ export function LayerInspector({
                                 aria-label="Remove effect"
                                 onClick={() => editor?.removeEffect(selectedLayer.id, fxIdx)}
                               >
-                                ✕
+                                <CloseIcon size={11} />
                               </button>
                             </div>
                           </div>
@@ -2984,6 +3033,7 @@ export function LayerInspector({
                   </div>
                 )}
               </div>
+              )}
             </div>
           )}
         </div>

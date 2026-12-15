@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type PointerEvent } from 'react';
 import { frameNumberFromTime, type AmLayer } from '@web-motion/am-core';
 import type { ProjectEditorActions } from '../editorTypes.js';
 import { keyTimeMs, nudgedKeyTime, TIME_EPSILON_MS, type KeyframeChannel } from '../timelineKeyframes.js';
+import { ChevronLeftIcon, ChevronRightIcon } from './AeIcons.js';
 
 interface Props {
   layer: AmLayer;
@@ -110,11 +111,11 @@ export function TimelineKeyframeLane({ layer, channels, channel, editor, current
           </select>
         </label>
         <div className="wm-kf-actions" role="group" aria-label="Keyframe navigation and editing">
-          <button type="button" className="wm-tl-tool-btn" aria-label="Previous property keyframe" title="Previous key on this property" disabled={!previous} onClick={() => previous && seekVisible(previous.ms)}>‹</button>
+          <button type="button" className="wm-tl-tool-btn" aria-label="Previous property keyframe" title="Previous key on this property" disabled={!previous} onClick={() => previous && seekVisible(previous.ms)}><ChevronLeftIcon size={11} /></button>
           <button type="button" className={`wm-tl-tool-btn ${at ? 'is-danger' : 'is-accent'}`} disabled={at ? layer.locked : !canAdd}
             title={layer.locked ? 'Layer is locked' : at ? 'Remove this property keyframe' : !canAdd ? 'Move the playhead inside the clip' : 'Add a key with the current property value'}
             onClick={toggleKey}>{at ? 'Remove key' : 'Add key'}</button>
-          <button type="button" className="wm-tl-tool-btn" aria-label="Next property keyframe" title="Next key on this property" disabled={!next} onClick={() => next && seekVisible(next.ms)}>›</button>
+          <button type="button" className="wm-tl-tool-btn" aria-label="Next property keyframe" title="Next key on this property" disabled={!next} onClick={() => next && seekVisible(next.ms)}><ChevronRightIcon size={11} /></button>
         </div>
         <div className="wm-kf-actions" role="group" aria-label="Keyframe timing">
           {([-1, 1] as const).map(step => <button type="button" key={step} className="wm-tl-tool-btn wm-mono"
