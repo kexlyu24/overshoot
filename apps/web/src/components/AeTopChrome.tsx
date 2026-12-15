@@ -79,6 +79,8 @@ export interface AeTopChromeProps {
   onPasteEffect: () => void;
   onTogglePlay: () => void;
   ramPreviewBuilding?: boolean;
+  ramPreviewOnPlay?: boolean;
+  onToggleRamPreviewOnPlay?: () => void;
   onRamPreview?: () => void;
   onClearRamCache?: () => void;
   onClearDiskCache?: () => void;
@@ -178,6 +180,8 @@ export function AeTopChrome({
   onPasteEffect,
   onTogglePlay,
   ramPreviewBuilding = false,
+  ramPreviewOnPlay = false,
+  onToggleRamPreviewOnPlay,
   onRamPreview,
   onClearRamCache,
   onClearDiskCache,
@@ -290,7 +294,13 @@ export function AeTopChrome({
       },
       {
         kind: 'item',
-        label: ramPreviewBuilding ? 'Cancel RAM Preview' : 'RAM Preview',
+        label: `RAM Preview on Play: ${ramPreviewOnPlay ? 'On' : 'Off'}`,
+        disabled: !onToggleRamPreviewOnPlay,
+        onClick: () => onToggleRamPreviewOnPlay?.(),
+      },
+      {
+        kind: 'item',
+        label: ramPreviewBuilding ? 'Cancel RAM Preview' : 'RAM Preview from Start',
         shortcut: ramPreviewBuilding ? 'Esc' : 'Numpad 0',
         disabled: !hasProject || !onRamPreview,
         onClick: () => onRamPreview?.(),

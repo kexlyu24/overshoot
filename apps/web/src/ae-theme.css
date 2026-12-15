@@ -1013,6 +1013,16 @@ textarea {
   color: #f0c08f;
 }
 
+.ae-ram-btn.is-off {
+  border-color: #3a3a3a;
+  background: #1f1f1f;
+  color: var(--text-secondary);
+}
+
+.ae-ram-btn.is-off:hover:not(:disabled) {
+  background: #2a2a2a;
+}
+
 .ae-ram-btn:disabled {
   opacity: 0.45;
   cursor: default;

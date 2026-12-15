@@ -82,6 +82,8 @@ export interface PreviewCacheDeps {
   checkerboard: boolean;
   mediaAssets: MediaAssetEntry[];
   startPlaybackFromStart: () => void;
+  /** Starts playing from the current playhead. */
+  startPlayback: () => void;
   stopPlayback: () => void;
   showToast: (message: string) => void;
 }
@@ -211,7 +213,8 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
   }, []);
 
   const runBuild = useCallback(
-    async (mode: BuildMode) => {
+    /** `fromPlayhead`: Play with RAM Preview on — cache from the playhead, then play from there. */
+    async (mode: BuildMode, fromPlayhead = false) => {
       const running = buildRef.current;
       if (running) {
         if (mode === 'idle') return;
@@ -289,9 +292,13 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
           scale,
           isStale: () => renderer.getProject() !== proj || renderer.getContentRevision() !== revision,
           signal: controller.signal,
-          startFrame: mode === 'idle' ? ramPreviewFrameAt(d.currentTimeRef.current, fphs) : 0,
+          startFrame: mode === 'idle' || fromPlayhead ? ramPreviewFrameAt(d.currentTimeRef.current, fphs) : 0,
           disk: target,
           fillRamFromDisk: mode === 'ram',
+          // Someone is waiting to play: skip the slow encode-to-disk when idle caching will persist
+          // these RAM frames to disk later anyway.
+          saveToDisk: mode === 'idle' || !s.idleCache,
+          persistRamFrames: mode === 'idle',
           afterCapture: snapshot ? () => renderer.presentImage(snapshot!) : undefined,
           onProgress: () => {
             const now = performance.now();
@@ -316,13 +323,16 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
       }
 
       const after = depsRef.current;
-      if (mode === 'ram' && (status === 'complete' || status === 'full')) {
+      // A font or relink mid-cache shouldn't swallow the Play press: play what is cached.
+      const playAnyway = fromPlayhead && status === 'stale';
+      if (mode === 'ram' && (status === 'complete' || status === 'full' || playAnyway)) {
         if (status === 'full') {
           after.showToast(
             `RAM cache full: ${storeRef.current?.get(proj)?.frameCount ?? 0}/${totalFrames} frames cached. Lower the resolution, raise the limit, or turn on the disk cache.`,
           );
         }
-        after.startPlaybackFromStart();
+        if (fromPlayhead) after.startPlayback();
+        else after.startPlaybackFromStart();
         return;
       }
       if (mode === 'ram' && status === 'stale') after.showToast('RAM preview stopped: the composition changed.');
@@ -336,6 +346,11 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
   );
 
   const startRamPreview = useCallback(() => runBuild('ram'), [runBuild]);
+  const isBuilding = useCallback(() => buildRef.current !== null, []);
+  const isCachingForPlayback = useCallback(() => buildRef.current?.mode === 'ram', []);
+  const cacheBeforePlayback = useCallback(() => settingsRef.current.cacheBeforePlayback, []);
+  /** Play with RAM Preview on: cache from the playhead (instant when already cached), then play. */
+  const playWithCache = useCallback(() => runBuild('ram', true), [runBuild]);
 
   const purgeRam = useCallback(() => {
     abortBuild();
@@ -558,8 +573,11 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
     beforeRender,
     cachedFrame,
     startRamPreview,
+    playWithCache,
     abortBuild,
-    isBuilding: () => buildRef.current !== null,
+    isBuilding,
+    isCachingForPlayback,
+    cacheBeforePlayback,
     purgeRam,
     purgeDisk,
     changeSettings,

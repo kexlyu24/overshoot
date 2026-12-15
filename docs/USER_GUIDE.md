@@ -131,8 +131,8 @@ Klik tombol **Export** di pojok kanan atas untuk membuka panel Export:
 
 | Tombol | Aksi |
 | --- | --- |
-| `Space` | Play / Pause preview |
-| `Numpad 0` / `0` | RAM Preview: render semua frame ke memori, lalu putar real-time (`Esc` membatalkan) |
+| `Space` | Play / Pause preview (dengan RAM Preview **On**: frame di-cache dulu lalu diputar real-time; tekan lagi atau `Esc` untuk membatalkan caching) |
+| `Numpad 0` / `0` | RAM Preview dari awal: render semua frame ke memori, lalu putar real-time (`Esc` membatalkan) |
 | `ArrowLeft` / `ArrowRight` | Mundur / maju 1 frame |
 | `Shift + ArrowLeft` / `Shift + ArrowRight` | Mundur / maju 10 frame |
 | `Home` / `End` | Lompat ke awal (`00:00.00`) / akhir komposisi |

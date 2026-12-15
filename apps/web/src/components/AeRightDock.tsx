@@ -75,7 +75,6 @@ export interface RamPreviewPanelProps {
   settings: RamPreviewSettings;
   /** null while still checking, false when the browser has no usable OPFS. */
   diskSupported: boolean | null;
-  onStart: () => void;
   onClear: () => void;
   onClearDisk: () => void;
   onChangeSettings: (patch: Partial<RamPreviewSettings>) => void;
@@ -381,16 +380,18 @@ export function AeRightDock({
                   <div className="ae-preview-row" style={{ flexWrap: 'wrap', rowGap: 4 }}>
                     <button
                       type="button"
-                      className={`ae-ram-btn ${building ? 'is-building' : ''}`}
-                      disabled={!project}
-                      onClick={ramPreview.onStart}
+                      className={`ae-ram-btn ${settings.cacheBeforePlayback ? '' : 'is-off'}`}
+                      aria-pressed={settings.cacheBeforePlayback}
+                      onClick={() =>
+                        ramPreview.onChangeSettings({ cacheBeforePlayback: !settings.cacheBeforePlayback })
+                      }
                       title={
-                        building
-                          ? 'Cancel RAM Preview (Esc)'
-                          : 'Render every frame into memory, then play it in real time (Numpad 0)'
+                        settings.cacheBeforePlayback
+                          ? 'RAM Preview on: Play caches frames into memory first, then plays them in real time'
+                          : 'RAM Preview off: Play renders frames live'
                       }
                     >
-                      {building ? 'Cancel' : 'RAM Preview'}
+                      RAM Preview: {settings.cacheBeforePlayback ? 'On' : 'Off'}
                     </button>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       <select
@@ -509,6 +510,7 @@ export function AeRightDock({
                       />
                       Cache when idle
                     </label>
+                    {building && <span className="ae-ram-idle">Caching for playback… (Esc cancels)</span>}
                     {idleBuilding && <span className="ae-ram-idle">Caching…</span>}
                   </div>
                 </>

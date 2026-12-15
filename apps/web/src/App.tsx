@@ -525,6 +525,10 @@ export function App() {
       isPlayingRef.current = true;
       setIsPlaying(true);
     },
+    startPlayback: () => {
+      isPlayingRef.current = true;
+      setIsPlaying(true);
+    },
     stopPlayback: () => {
       isPlayingRef.current = false;
       setIsPlaying(false);
@@ -536,7 +540,10 @@ export function App() {
     cachedFrame: previewCachedFrame,
     abortBuild: previewAbortBuild,
     isBuilding: previewIsBuilding,
+    isCachingForPlayback: previewIsCachingForPlayback,
+    cacheBeforePlayback: previewCacheBeforePlayback,
     startRamPreview,
+    playWithCache,
   } = previewCache;
 
   const syncMediaAssetsFromRenderer = useCallback((proj: AmProject | null) => {
@@ -1062,13 +1069,22 @@ export function App() {
   const handleTogglePlay = useCallback(() => {
     const proj = activeProjectRef.current;
     if (!proj || isRecordingRef.current) return;
+    // Pressing Play while frames are being cached for playback cancels it, like After Effects.
+    if (previewIsCachingForPlayback()) {
+      previewAbortBuild();
+      return;
+    }
     previewAbortBuild();
     if (!isPlayingRef.current && proj.scene.totalTime > 0 && currentTimeRef.current >= proj.scene.totalTime) {
       currentTimeRef.current = 0;
       setCurrentTimeMs(0);
     }
+    if (!isPlayingRef.current && previewCacheBeforePlayback()) {
+      void playWithCache();
+      return;
+    }
     setIsPlaying((prev) => !prev);
-  }, []);
+  }, [previewAbortBuild, previewIsCachingForPlayback, previewCacheBeforePlayback, playWithCache]);
 
   const handleStepFrame = useCallback(
     (deltaFrames: number) => {
@@ -2592,6 +2608,10 @@ export function App() {
           onPasteEffect={() => selectedLayerId && editorActions.pasteEffect?.(selectedLayerId)}
           onTogglePlay={handleTogglePlay}
           ramPreviewBuilding={previewCache.status?.building === 'ram'}
+          ramPreviewOnPlay={previewCache.settings.cacheBeforePlayback}
+          onToggleRamPreviewOnPlay={() =>
+            previewCache.changeSettings({ cacheBeforePlayback: !previewCache.settings.cacheBeforePlayback })
+          }
           onRamPreview={() => void startRamPreview()}
           onClearRamCache={previewCache.purgeRam}
           onClearDiskCache={() => void previewCache.purgeDisk()}
@@ -2759,7 +2779,6 @@ export function App() {
                   status: previewCache.status,
                   settings: previewCache.settings,
                   diskSupported: previewCache.diskSupported,
-                  onStart: () => void startRamPreview(),
                   onClear: previewCache.purgeRam,
                   onClearDisk: () => void previewCache.purgeDisk(),
                   onChangeSettings: previewCache.changeSettings,
@@ -2963,7 +2982,7 @@ export function App() {
                       <span className="wm-kv-val wm-mono">Space</span>
                     </div>
                     <div className="wm-kv-row">
-                      <span className="wm-kv-key">RAM Preview (cache all frames, then play) · Esc cancels</span>
+                      <span className="wm-kv-key">RAM Preview from the start (with RAM Preview on, Space also caches first) · Esc cancels</span>
                       <span className="wm-kv-val wm-mono">Numpad 0 / 0</span>
                     </div>
                     <div className="wm-kv-row">

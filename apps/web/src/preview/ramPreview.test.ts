@@ -183,6 +183,32 @@ describe('buildRamPreview', () => {
     expect(saved.every((image) => image.closed !== ramImages.has(image))).toBe(true);
   });
 
+  it('skips disk writes when asked, and persists RAM frames to disk without re-rendering', async () => {
+    const { calls, renderer } = makeRenderer();
+    const cache = new RamPreviewCache<FakeImage>(1e9);
+    const onDisk = new Set<number>();
+    const disk: RamPreviewDiskTarget<FakeImage> = {
+      has: (frame) => onDisk.has(frame),
+      load: async () => null,
+      save: async (frame) => {
+        onDisk.add(frame);
+        return true;
+      },
+    };
+    // Play with RAM Preview on: RAM only, nothing written yet
+    await buildRamPreview({ ...base, renderer, cache, disk, saveToDisk: false });
+    expect(cache.frameCount).toBe(6);
+    expect(onDisk.size).toBe(0);
+
+    // Idle caching later: copies the RAM frames to disk, renders nothing
+    calls.length = 0;
+    const result = await buildRamPreview({ ...base, renderer, cache, disk, persistRamFrames: true });
+    expect(result.status).toBe('complete');
+    expect(onDisk.size).toBe(6);
+    expect(calls).toEqual([]);
+    expect([...cache.frameNumbers()].every((frame) => !cache.get(frame)!.closed)).toBe(true);
+  });
+
   it('stops as stale when the composition changes mid-build', async () => {
     const { renderer } = makeRenderer();
     const cache = new RamPreviewCache<FakeImage>(1e9);

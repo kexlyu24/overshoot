@@ -18,6 +18,8 @@ export const RAM_PREVIEW_BUDGET_OPTIONS_MB = [512, 1024, 2048, 4096] as const;
 export const DISK_CACHE_BUDGET_OPTIONS_GB = [1, 2, 5, 10, 20] as const;
 
 export interface RamPreviewSettings {
+  /** RAM Preview on/off: when on, Play caches the frames first, then plays them in real time. */
+  cacheBeforePlayback: boolean;
   resolution: RamPreviewResolution;
   budgetMb: number;
   /** Keep compressed frames on disk (OPFS) so they survive reloads. */
@@ -28,6 +30,7 @@ export interface RamPreviewSettings {
 }
 
 export const DEFAULT_RAM_PREVIEW_SETTINGS: RamPreviewSettings = {
+  cacheBeforePlayback: true,
   resolution: 'half',
   budgetMb: 1024,
   diskEnabled: true,
@@ -44,6 +47,8 @@ export function loadRamPreviewSettings(): RamPreviewSettings {
       | Partial<RamPreviewSettings>
       | null;
     return {
+      cacheBeforePlayback:
+        typeof parsed?.cacheBeforePlayback === 'boolean' ? parsed.cacheBeforePlayback : d.cacheBeforePlayback,
       resolution:
         parsed?.resolution && parsed.resolution in RAM_PREVIEW_SCALES ? parsed.resolution : d.resolution,
       budgetMb: RAM_PREVIEW_BUDGET_OPTIONS_MB.includes(parsed?.budgetMb as 1024)
@@ -322,6 +327,10 @@ export interface BuildRamPreviewOptions<T extends RamPreviewImage> {
   disk?: RamPreviewDiskTarget<T>;
   /** Load frames that are only on disk into RAM (explicit RAM Preview). Idle caching leaves them on disk. */
   fillRamFromDisk?: boolean;
+  /** Write newly rendered frames to disk (default true). Off when the user is waiting to play. */
+  saveToDisk?: boolean;
+  /** Also copy frames already in RAM to disk without re-rendering (idle caching). */
+  persistRamFrames?: boolean;
   /** Called right after each frame is captured, in the same task, e.g. to put the editor's frame back. */
   afterCapture?: () => void;
   maxPendingWrites?: number;
@@ -345,9 +354,24 @@ export async function buildRamPreview<T extends RamPreviewImage>(
   const maxPending = Math.max(1, options.maxPendingWrites ?? 3);
 
   let ramFull = false;
-  let diskFull = !disk;
+  let diskFull = !disk || options.saveToDisk === false;
   const pending = new Set<Promise<void>>();
   const result = (status: RamPreviewBuildStatus) => ({ status, totalFrames });
+  const queueSave = async (frame: number, image: T, releaseAfter: boolean) => {
+    const write: Promise<void> = disk!
+      .save(frame, image)
+      .then((ok) => {
+        if (!ok) diskFull = true;
+      })
+      // An encode/write error skips the frame; only a refused write means the disk is full.
+      .catch(() => {})
+      .finally(() => {
+        if (releaseAfter) image.close();
+        pending.delete(write);
+      });
+    pending.add(write);
+    while (pending.size >= maxPending) await Promise.race(pending);
+  };
   const stopReason = (): RamPreviewBuildStatus | null =>
     signal?.aborted ? 'aborted' : options.isStale() ? 'stale' : null;
 
@@ -356,7 +380,12 @@ export async function buildRamPreview<T extends RamPreviewImage>(
       const frame = (start + i) % totalFrames;
       const early = stopReason();
       if (early) return result(early);
-      if (cache.has(frame)) continue;
+      if (cache.has(frame)) {
+        if (options.persistRamFrames && disk && !diskFull && !disk.has(frame)) {
+          await queueSave(frame, cache.get(frame)!, false);
+        }
+        continue;
+      }
 
       if (disk?.has(frame)) {
         if (options.fillRamFromDisk && !ramFull) {
@@ -396,20 +425,7 @@ export async function buildRamPreview<T extends RamPreviewImage>(
       else ramFull = true;
 
       if (disk && !diskFull) {
-        const write: Promise<void> = disk
-          .save(frame, image)
-          .then((ok) => {
-            if (!ok) diskFull = true;
-          })
-          .catch(() => {
-            diskFull = true;
-          })
-          .finally(() => {
-            if (!keep) image.close();
-            pending.delete(write);
-          });
-        pending.add(write);
-        while (pending.size >= maxPending) await Promise.race(pending);
+        await queueSave(frame, image, !keep);
       } else if (!keep) {
         image.close();
         return result('full');
