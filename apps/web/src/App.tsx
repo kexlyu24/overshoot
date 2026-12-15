@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from 'react';
 import {
   EditorHistory,
   SOLID_WHITE,
@@ -68,10 +68,15 @@ import type {
   SceneSettingsPatch,
 } from './editorTypes.js';
 import catalogText from './effects-catalog.json?raw';
+import { HomeScreen, type NewCompPresetOptions } from './components/HomeScreen.js';
+import { AeTopChrome, type AeWorkspacePreset } from './components/AeTopChrome.js';
+import { AeLeftDock, type LeftDockTab } from './components/AeLeftDock.js';
+import { AeRightDock, type RightBottomTab } from './components/AeRightDock.js';
+import { PanelSplitter } from './components/PanelSplitter.js';
+import { CloseIcon } from './components/AeIcons.js';
 import { ViewportStage } from './components/ViewportStage.js';
 import { TimelineBar } from './components/TimelineBar.js';
 import { editTimelineKeyframe } from './timelineKeyframes.js';
-import { LayerInspector } from './components/LayerInspector.js';
 import { MediaRelinkModal } from './components/MediaRelinkModal.js';
 import { ExportPanel } from './components/ExportPanel.js';
 import { CurveEditorModal } from './components/CurveEditorModal.js';
@@ -273,6 +278,52 @@ function inferMediaKind(mimeOrName?: string): 'image' | 'video' | 'audio' | 'unk
 }
 
 const builtInCatalog: EffectCatalog = JSON.parse(catalogText);
+const visibleEffectCount = builtInCatalog.effects.filter((e) => !e.internal).length;
+
+const PANEL_LAYOUT_STORAGE_KEY = 'overshoot:ae-panel-layout:v1';
+
+interface AePanelLayoutSizes {
+  leftDockWidth: number;
+  rightDockWidth: number;
+  rightTopHeight: number;
+  timelineHeight: number;
+  timelineGutterWidth: number;
+}
+
+const DEFAULT_PANEL_LAYOUT: AePanelLayoutSizes = {
+  leftDockWidth: 274,
+  rightDockWidth: 312,
+  rightTopHeight: 114,
+  timelineHeight: 254,
+  timelineGutterWidth: 288,
+};
+
+function loadSavedPanelLayout(): AePanelLayoutSizes {
+  if (typeof window === 'undefined') return DEFAULT_PANEL_LAYOUT;
+  try {
+    const raw = window.localStorage.getItem(PANEL_LAYOUT_STORAGE_KEY);
+    if (!raw) return DEFAULT_PANEL_LAYOUT;
+    const parsed = JSON.parse(raw) as Partial<AePanelLayoutSizes>;
+    const pick = (v: unknown, fallback: number, min: number, max: number) =>
+      typeof v === 'number' && Number.isFinite(v)
+        ? Math.max(min, Math.min(max, Math.round(v)))
+        : fallback;
+    return {
+      leftDockWidth: pick(parsed.leftDockWidth, DEFAULT_PANEL_LAYOUT.leftDockWidth, 180, 620),
+      rightDockWidth: pick(parsed.rightDockWidth, DEFAULT_PANEL_LAYOUT.rightDockWidth, 220, 620),
+      rightTopHeight: pick(parsed.rightTopHeight, DEFAULT_PANEL_LAYOUT.rightTopHeight, 76, 340),
+      timelineHeight: pick(parsed.timelineHeight, DEFAULT_PANEL_LAYOUT.timelineHeight, 132, 720),
+      timelineGutterWidth: pick(
+        parsed.timelineGutterWidth,
+        DEFAULT_PANEL_LAYOUT.timelineGutterWidth,
+        180,
+        480,
+      ),
+    };
+  } catch {
+    return DEFAULT_PANEL_LAYOUT;
+  }
+}
 
 function captureCanvasThumbnail(canvas: HTMLCanvasElement | null): string | undefined {
   if (!canvas || canvas.width <= 0 || canvas.height <= 0) return undefined;
@@ -340,7 +391,43 @@ export function App() {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string>('');
 
+  // After Effects Desktop Shell & Home Screen UI state
+  const [viewMode, setViewMode] = useState<'home' | 'editor'>('home');
+  const [workspacePreset, setWorkspacePreset] = useState<AeWorkspacePreset>('standard');
+  const [leftDockTab, setLeftDockTab] = useState<LeftDockTab>('project');
+  const [rightBottomTab, setRightBottomTab] = useState<RightBottomTab>('properties');
+  const [showLeftDock, setShowLeftDock] = useState<boolean>(true);
+  const [showRightDock, setShowRightDock] = useState<boolean>(true);
+  const [showGizmo, setShowGizmo] = useState<boolean>(true);
+  const [showHud, setShowHud] = useState<boolean>(true);
+  const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
+  const [focusedPanel, setFocusedPanel] = useState<
+    'left' | 'comp' | 'right-top' | 'right-bottom' | 'timeline'
+  >('comp');
+  const [panelLayout, setPanelLayout] = useState<AePanelLayoutSizes>(loadSavedPanelLayout);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PANEL_LAYOUT_STORAGE_KEY, JSON.stringify(panelLayout));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [panelLayout]);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const topMediaInputRef = useRef<HTMLInputElement | null>(null);
   const rendererRef = useRef<AmSceneRenderer | null>(null);
   const historyRef = useRef<EditorHistory<AmProject> | null>(null);
   const xmlInputRef = useRef<HTMLInputElement | null>(null);
@@ -658,6 +745,8 @@ export function App() {
         }
 
         syncMediaAssetsFromRenderer(parsed);
+        setViewMode('editor');
+        setFocusedPanel('comp');
         showToast(
           `Loaded "${parsed.scene.title || sourceName}" (${parsed.layers.length} layers, ${parsed.media.length} media)`,
         );
@@ -1108,60 +1197,73 @@ export function App() {
     }
   }, [applyEditedProject, showToast, syncHistoryMeta]);
 
-  const handleCreateBlankProject = useCallback(() => {
-    const blank = createBlankProject({
-      title: 'Untitled Project',
-      width: 1080,
-      height: 1920,
-      fps: 60,
-      totalTime: 5000,
-      bgcolor: '#ff0b0e14',
-    });
-    const withStarter = addLayer(blank, 'text', 0);
-    const proj = updateLayerText(withStarter.project, withStarter.layerId, {
-      content: 'Web Motion',
-      fontSize: 36,
-    });
-    const renderer = rendererRef.current;
+  const handleCreateBlankProject = useCallback(
+    (opts?: Partial<NewCompPresetOptions>) => {
+      const title = opts?.title?.trim() || 'Comp 1';
+      const width = opts?.width ?? 1080;
+      const height = opts?.height ?? 1920;
+      const fps = opts?.fps ?? 60;
+      const totalTime = opts?.totalTime ?? 5000;
+      const bgcolor = opts?.bgcolor ?? '#ff0d0d0d';
+      const safeFile = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'untitled'}.xml`;
 
-    mediaFallbackMapRef.current.clear();
-    setIsPlaying(false);
-    setCurrentTimeMs(0);
-    currentTimeRef.current = 0;
-    setScenePath([]);
-    scenePathRef.current = [];
-    setHiddenOverrides({});
-    hiddenOverridesRef.current = {};
-    setSelectedLayerId(withStarter.layerId);
-    historyRef.current = new EditorHistory<AmProject>(proj, 120);
-    setHistoryMeta({ canUndo: false, canRedo: false });
-    setHasEdits(true);
-    setProject(proj);
-    projectRef.current = proj;
-    activeProjectRef.current = proj;
-    setRawXml(null);
-    setFileName('untitled.xml');
-    fileNameRef.current = 'untitled.xml';
-    const newId = generateLibraryId('proj');
-    setActiveLibraryId(newId);
-    activeLibraryIdRef.current = newId;
-    setAutoSaveStatus('idle');
-    setErrorMessage('');
-    setShowLibraryModal(false);
+      const blank = createBlankProject({
+        title,
+        width,
+        height,
+        fps,
+        totalTime,
+        bgcolor,
+      });
+      const withStarter = addLayer(blank, 'text', 0);
+      const proj = updateLayerText(withStarter.project, withStarter.layerId, {
+        content: 'Overshoot',
+        fontSize: 36,
+      });
+      const renderer = rendererRef.current;
 
-    if (renderer) {
-      renderer.setProject(proj);
-      renderer.setCheckerboard(checkerboard);
-      renderer.setAudioMuted(muted);
-      const initialStats = renderer.renderFrame(0);
-      const initialStates = renderer.getLayerStates(0);
-      setStats(initialStats);
-      setLayerStates(initialStates);
-    }
+      mediaFallbackMapRef.current.clear();
+      setIsPlaying(false);
+      setCurrentTimeMs(0);
+      currentTimeRef.current = 0;
+      setScenePath([]);
+      scenePathRef.current = [];
+      setHiddenOverrides({});
+      hiddenOverridesRef.current = {};
+      setSelectedLayerId(withStarter.layerId);
+      historyRef.current = new EditorHistory<AmProject>(proj, 120);
+      setHistoryMeta({ canUndo: false, canRedo: false });
+      setHasEdits(true);
+      setProject(proj);
+      projectRef.current = proj;
+      activeProjectRef.current = proj;
+      setRawXml(null);
+      setFileName(safeFile);
+      fileNameRef.current = safeFile;
+      const newId = generateLibraryId('proj');
+      setActiveLibraryId(newId);
+      activeLibraryIdRef.current = newId;
+      setAutoSaveStatus('idle');
+      setErrorMessage('');
+      setShowLibraryModal(false);
+      setViewMode('editor');
+      setFocusedPanel('comp');
 
-    syncMediaAssetsFromRenderer(proj);
-    showToast('Created blank 1080×1920 · 60fps project');
-  }, [checkerboard, muted, showToast, syncMediaAssetsFromRenderer]);
+      if (renderer) {
+        renderer.setProject(proj);
+        renderer.setCheckerboard(checkerboard);
+        renderer.setAudioMuted(muted);
+        const initialStats = renderer.renderFrame(0);
+        const initialStates = renderer.getLayerStates(0);
+        setStats(initialStats);
+        setLayerStates(initialStates);
+      }
+
+      syncMediaAssetsFromRenderer(proj);
+      showToast(`Created ${title} (${width}×${height} · ${fps}fps)`);
+    },
+    [checkerboard, muted, showToast, syncMediaAssetsFromRenderer],
+  );
 
   const handleAddMediaFilesAsLayers = useCallback(
     async (files: File[]) => {
@@ -1651,10 +1753,102 @@ export function App() {
         .filter((p): p is AmProperty => p !== null);
       commitActiveSceneEdit((sub) => addEffectToLayer(sub, layerId, entry.id, defaultProps));
       setAddEffectLayerId(null);
+      if (showLeftDock) setLeftDockTab('effects');
       showToast(`Added "${entry.name || entry.id}"`);
     },
-    [addEffectLayerId, commitActiveSceneEdit, showToast],
+    [addEffectLayerId, commitActiveSceneEdit, showLeftDock, showToast],
   );
+
+  const handleApplyCatalogEffectToSelected = useCallback(
+    (entry: EffectCatalogEntry) => {
+      const subProj = activeProjectRef.current;
+      if (!subProj || !selectedLayerId) {
+        showToast('Select an unlocked layer first to apply an effect');
+        return;
+      }
+      const layer = subProj.layers.find((l) => l.id === selectedLayerId);
+      if (!layer || layer.locked) {
+        showToast('Selected layer is locked');
+        return;
+      }
+      const defaultProps = entry.params
+        .map(catalogParamToProperty)
+        .filter((p): p is AmProperty => p !== null);
+      commitActiveSceneEdit((sub) => addEffectToLayer(sub, selectedLayerId, entry.id, defaultProps));
+      if (showLeftDock) {
+        setLeftDockTab('effects');
+        setFocusedPanel('left');
+      }
+      showToast(`Applied "${entry.name || entry.id}" to ${layer.label || `#${layer.id}`}`);
+    },
+    [commitActiveSceneEdit, selectedLayerId, showLeftDock, showToast],
+  );
+
+  const handleApplyQuickEffectById = useCallback(
+    (effectId: string) => {
+      const entry = builtInCatalog.effects.find((e) => e.id === effectId);
+      if (entry) {
+        handleApplyCatalogEffectToSelected(entry);
+      }
+    },
+    [handleApplyCatalogEffectToSelected],
+  );
+
+  const handleSelectWorkspacePreset = useCallback((preset: AeWorkspacePreset) => {
+    setWorkspacePreset(preset);
+    if (preset === 'standard') {
+      setShowLeftDock(true);
+      setShowRightDock(true);
+      setLeftDockTab('project');
+      setRightBottomTab('properties');
+    } else if (preset === 'effects') {
+      setShowLeftDock(true);
+      setShowRightDock(true);
+      setLeftDockTab('effects');
+      setRightBottomTab('presets');
+      setPanelLayout((prev) => ({
+        ...prev,
+        leftDockWidth: Math.max(prev.leftDockWidth, 316),
+        rightDockWidth: Math.max(prev.rightDockWidth, 320),
+      }));
+    } else {
+      setShowLeftDock(false);
+      setShowRightDock(true);
+      setRightBottomTab('properties');
+    }
+  }, []);
+
+  const handleResetWorkspaceLayout = useCallback(() => {
+    setWorkspacePreset('standard');
+    setShowLeftDock(true);
+    setShowRightDock(true);
+    setLeftDockTab('project');
+    setRightBottomTab('properties');
+    setPanelLayout(DEFAULT_PANEL_LAYOUT);
+    showToast('Reset workspace panel sizes to default');
+  }, [showToast]);
+
+  const handleOpenHome = useCallback(() => {
+    setIsPlaying(false);
+    setViewMode('home');
+  }, []);
+
+  const handleReturnToEditor = useCallback(() => {
+    setViewMode('editor');
+    requestAnimationFrame(() => {
+      if (activeProjectRef.current) {
+        renderAtTime(currentTimeRef.current, false);
+      }
+    });
+  }, [renderAtTime]);
+
+  const handleTopMediaInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = '';
+    if (files.length > 0) {
+      void handleAddMediaFilesAsLayers(files);
+    }
+  };
 
   const handleApplySceneSettings = useCallback(
     (patch: SceneSettingsPatch) => {
@@ -1695,6 +1889,10 @@ export function App() {
           setShowLibraryModal(false);
           return;
         }
+        if (showHelpModal) {
+          setShowHelpModal(false);
+          return;
+        }
         if (showExportPanel && !isRecordingRef.current) {
           setShowExportPanel(false);
           return;
@@ -1713,11 +1911,13 @@ export function App() {
       }
 
       if (
+        viewMode === 'home' ||
         curveTarget ||
         addEffectLayerId ||
         showSceneSettings ||
         showMediaModal ||
         showLibraryModal ||
+        showHelpModal ||
         showExportPanel ||
         isRecordingRef.current
       ) {
@@ -1765,11 +1965,13 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    viewMode,
     curveTarget,
     addEffectLayerId,
     showSceneSettings,
     showMediaModal,
     showLibraryModal,
+    showHelpModal,
     showExportPanel,
     handleUndo,
     handleRedo,
@@ -1798,298 +2000,541 @@ export function App() {
     };
   }, [mediaAssets]);
 
-  const mediaPillClass =
-    mediaSummary.total === 0
-      ? ''
-      : mediaSummary.missing > 0
-        ? 'is-warn'
-        : mediaSummary.synthetic > 0 && mediaSummary.linked < mediaSummary.total
-          ? 'is-cyan'
-          : 'is-ok';
+  const selectedLayer = useMemo(
+    () => (activeProject && selectedLayerId ? activeProject.layers.find((l) => l.id === selectedLayerId) ?? null : null),
+    [activeProject, selectedLayerId],
+  );
+
+  const workspaceClasses = [
+    'ae-workspace',
+    !showLeftDock ? 'no-left' : '',
+    !showRightDock ? 'no-right' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  // Clamp panel sizes dynamically to current window dimensions so Composition always stays usable
+  const maxTimelineHeight = Math.max(180, viewportSize.h - 230);
+  const effectiveTimelineHeight = Math.max(
+    132,
+    Math.min(maxTimelineHeight, panelLayout.timelineHeight),
+  );
+  const rightBudget = showRightDock ? panelLayout.rightDockWidth : 0;
+  const maxLeftWidth = Math.max(180, viewportSize.w - rightBudget - 260);
+  const effectiveLeftWidth = Math.max(180, Math.min(maxLeftWidth, panelLayout.leftDockWidth));
+  const leftBudget = showLeftDock ? effectiveLeftWidth : 0;
+  const maxRightWidth = Math.max(220, viewportSize.w - leftBudget - 260);
+  const effectiveRightWidth = Math.max(220, Math.min(maxRightWidth, panelLayout.rightDockWidth));
+
+  const shellStyle = {
+    '--ae-timeline-height': `${effectiveTimelineHeight}px`,
+  } as CSSProperties;
+
+  const workspaceStyle = {
+    '--ae-left-width': `${effectiveLeftWidth}px`,
+    '--ae-right-width': `${effectiveRightWidth}px`,
+  } as CSSProperties;
 
   return (
-    <div className="wm-shell">
-      {/* Top Studio Toolbar */}
-      <header className="wm-toolbar">
-        <div className="wm-toolbar-left">
-          <div className="wm-brand">
-            <span className="wm-brand-mark">WM</span>
-            <span className="wm-brand-name">Web Motion</span>
-            <span className="wm-brand-tag">WebGL2</span>
-          </div>
+    <div className="ae-app-root">
+      {/* Shared Hidden Inputs */}
+      <input
+        ref={xmlInputRef}
+        type="file"
+        accept=".xml,text/xml,application/xml"
+        className="wm-hidden-input"
+        onChange={handleXmlInputChange}
+      />
+      <input
+        ref={topMediaInputRef}
+        type="file"
+        multiple
+        accept="image/*,video/*,audio/*"
+        className="wm-hidden-input"
+        onChange={handleTopMediaInputChange}
+      />
 
-          {project && (
-            <>
-              <div className="wm-divider" />
-              <button
-                type="button"
-                className="wm-project-crumb"
-                onClick={() => setShowSceneSettings(true)}
-                title="Click to edit Scene Settings (resolution, FPS, duration, background)"
-              >
-                <span
-                  className="wm-project-title"
-                  title={project.scene.title || fileName}
-                >
-                  {project.scene.title || fileName}
-                </span>
-                <span className="wm-project-specs wm-mono">
-                  {project.scene.width}×{project.scene.height} · {project.scene.fps}fps
-                </span>
-              </button>
-            </>
-          )}
-        </div>
-
-        <div className="wm-toolbar-right">
-          {project && (
-            <>
-              <button
-                type="button"
-                className="wm-btn"
-                disabled={!historyMeta.canUndo}
-                onClick={handleUndo}
-                title="Undo (Ctrl+Z)"
-                aria-label="Undo"
-              >
-                ↶
-              </button>
-              <button
-                type="button"
-                className="wm-btn"
-                disabled={!historyMeta.canRedo}
-                onClick={handleRedo}
-                title="Redo (Ctrl+Shift+Z)"
-                aria-label="Redo"
-              >
-                ↷
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            className="wm-btn"
-            onClick={() => setShowLibraryModal(true)}
-            title="Open saved projects & custom fonts (IndexedDB)"
-          >
-            Library{savedProjects.length > 0 ? ` (${savedProjects.length})` : ''}
-          </button>
-
-          <button
-            type="button"
-            className="wm-btn"
-            onClick={handleCreateBlankProject}
-            title="Create a new blank Alight Motion project"
-          >
-            + New
-          </button>
-
-          <button
-            type="button"
-            className="wm-btn wm-btn-primary"
-            onClick={() => xmlInputRef.current?.click()}
-          >
-            Open XML
-          </button>
-          <input
-            ref={xmlInputRef}
-            type="file"
-            accept=".xml,text/xml,application/xml"
-            className="wm-hidden-input"
-            onChange={handleXmlInputChange}
-          />
-
-          {localStatus.hasSample && (
-            <button
-              type="button"
-              className="wm-btn wm-btn-accent-outline"
-              disabled={loadingSample}
-              onClick={() => void handleLoadLocalSample()}
-              title={`Load local sample ${localStatus.sampleName ?? 'prstdap-1182.xml'}`}
-            >
-              {loadingSample ? 'Loading…' : 'Load Local Sample'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            className={`wm-pill wm-mono ${mediaPillClass}`}
-            disabled={!project}
-            onClick={() => setShowMediaModal(true)}
-            title="Manage and relink project media assets"
-          >
-            <span
-              className={`wm-status-dot ${mediaSummary.missing > 0 ? 'is-pulse' : ''}`}
-            />
-            {project
-              ? mediaSummary.total === 0
-                ? '0 Media'
-                : `${mediaSummary.resolved}/${mediaSummary.total} linked`
-              : 'Media'}
-          </button>
-
-          <button
-            type="button"
-            className="wm-btn"
-            disabled={!project}
-            onClick={() => setShowExportPanel(true)}
-            title="Export PNG snapshot, WebM video, or project XML"
-          >
-            Export
-          </button>
-        </div>
-      </header>
-
-      {/* Center Viewport + Right Inspector */}
-      <main className="wm-workspace">
-        <ViewportStage
-          canvasRef={canvasRef}
-          project={activeProject}
-          projectName={activeProject?.scene.title || fileName}
-          stats={stats}
-          currentTimeMs={currentTimeMs}
-          checkerboard={checkerboard}
+      {/* Dedicated Overshoot Home Screen (After Effects Home Workbench) */}
+      {viewMode === 'home' && (
+        <HomeScreen
+          activeProject={project}
+          activeProjectName={project?.scene.title || fileName || 'Untitled Project'}
+          activeLibraryId={activeLibraryId}
+          savedProjects={savedProjects}
+          savedFonts={savedFonts}
           hasLocalSample={localStatus.hasSample}
           sampleName={localStatus.sampleName}
-          isRecording={isRecording}
-          selectedLayerId={selectedLayerId}
-          selectedLayerState={selectedLayerState}
-          editor={editorActions}
-          onSelectLayer={setSelectedLayerId}
-          onToggleCheckerboard={handleToggleCheckerboard}
+          loadingSample={loadingSample}
+          autoSaveStatus={autoSaveStatus}
+          effectCount={visibleEffectCount}
+          onCreateProject={handleCreateBlankProject}
           onOpenXmlFile={handleOpenXmlFile}
-          onDropMediaFiles={handleDropMediaFilesOnStage}
           onLoadLocalSample={() => void handleLoadLocalSample()}
+          onOpenSavedProject={handleOpenSavedProject}
+          onDuplicateSavedProject={handleDuplicateSavedProject}
+          onDeleteSavedProject={handleDeleteSavedProject}
+          onUploadFonts={handleUploadFonts}
+          onDeleteFont={handleDeleteFont}
+          onReturnToEditor={handleReturnToEditor}
+        />
+      )}
+
+      {/* After Effects 4-Band Desktop Compositing Shell (Always Mounted to Preserve WebGL2 Context) */}
+      <div
+        className={`ae-shell ${viewMode === 'home' ? 'is-behind-home' : ''}`}
+        style={shellStyle}
+      >
+        <AeTopChrome
+          project={project}
+          activeProject={activeProject}
+          fileName={fileName}
+          selectedLayer={selectedLayer}
+          catalog={builtInCatalog}
+          canUndo={historyMeta.canUndo}
+          canRedo={historyMeta.canRedo}
+          isPlaying={isPlaying}
+          checkerboard={checkerboard}
+          showGizmo={showGizmo}
+          showHud={showHud}
+          showLeftDock={showLeftDock}
+          showRightDock={showRightDock}
+          workspacePreset={workspacePreset}
+          hasLocalSample={localStatus.hasSample}
+          sampleName={localStatus.sampleName}
+          loadingSample={loadingSample}
+          autoSaveStatus={autoSaveStatus}
+          mediaSummary={mediaSummary}
+          hasCopiedEffect={Boolean(copiedEffect)}
+          isInsideNestedScene={scenePath.length > 0}
+          effectCount={visibleEffectCount}
+          onOpenHome={handleOpenHome}
+          onOpenHelp={() => setShowHelpModal(true)}
+          onCreateBlankProject={() => handleCreateBlankProject()}
+          onTriggerOpenXml={() => xmlInputRef.current?.click()}
+          onTriggerImportMedia={() => topMediaInputRef.current?.click()}
+          onLoadLocalSample={() => void handleLoadLocalSample()}
+          onSaveProjectNow={() => void persistCurrentProjectToLibrary({ silent: false })}
+          onOpenLibrary={() => setShowLibraryModal(true)}
+          onOpenMediaRelink={() => setShowMediaModal(true)}
+          onOpenExport={() => setShowExportPanel(true)}
+          onOpenSceneSettings={() => setShowSceneSettings(true)}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onAddLayer={(preset) => editorActions.addLayer(preset)}
+          onDuplicateSelected={() => selectedLayerId && editorActions.duplicateLayer(selectedLayerId)}
+          onSplitSelected={() =>
+            selectedLayerId && editorActions.splitLayerAtTime(selectedLayerId, Math.round(currentTimeMs))
+          }
+          onDeleteSelected={() => selectedLayerId && editorActions.deleteLayer(selectedLayerId)}
+          onGroupSelected={() => selectedLayerId && editorActions.groupLayers?.([selectedLayerId])}
+          onUngroupSelected={() =>
+            selectedLayerId && editorActions.ungroupEmbedScene?.(selectedLayerId)
+          }
+          onEnterSelectedGroup={() =>
+            selectedLayerId && editorActions.enterEmbedScene?.(selectedLayerId)
+          }
+          onExitToRootScene={() => editorActions.exitEmbedSceneToDepth?.(0)}
+          onOpenAddEffect={() => selectedLayerId && setAddEffectLayerId(selectedLayerId)}
+          onApplyQuickEffect={handleApplyQuickEffectById}
+          onPasteEffect={() => selectedLayerId && editorActions.pasteEffect?.(selectedLayerId)}
+          onTogglePlay={handleTogglePlay}
+          onStepFrame={handleStepFrame}
+          onJumpStart={handleJumpStart}
+          onJumpEnd={handleJumpEnd}
+          onToggleBookmark={() => editorActions.toggleBookmarkAtTime(Math.round(currentTimeMs))}
+          onToggleGizmo={() => setShowGizmo((prev) => !prev)}
+          onToggleCheckerboard={handleToggleCheckerboard}
+          onToggleHud={() => setShowHud((prev) => !prev)}
+          onToggleLeftDock={() => setShowLeftDock((prev) => !prev)}
+          onToggleRightDock={() => setShowRightDock((prev) => !prev)}
+          onSelectWorkspacePreset={handleSelectWorkspacePreset}
+          onResetWorkspaceLayout={handleResetWorkspaceLayout}
         />
 
-        <LayerInspector
+        {/* Band 3: Left Project/Effect Controls | Center Composition | Right Preview/Properties/Effects & Presets */}
+        <main className={workspaceClasses} style={workspaceStyle}>
+          {showLeftDock && (
+            <>
+              <AeLeftDock
+                rootProject={project}
+                activeProject={activeProject}
+                fileName={fileName}
+                catalog={builtInCatalog}
+                mediaAssets={mediaAssets}
+                layerStates={layerStates}
+                currentTimeMs={currentTimeMs}
+                selectedLayerId={selectedLayerId}
+                hiddenOverrides={hiddenOverrides}
+                activeTab={leftDockTab}
+                focused={focusedPanel === 'left'}
+                editor={editorActions}
+                onFocusPanel={() => setFocusedPanel('left')}
+                onTabChange={setLeftDockTab}
+                onSelectLayer={setSelectedLayerId}
+                onToggleVisibility={handleToggleLayerVisibility}
+                onSeek={handleSeek}
+                onOpenMediaRelink={() => setShowMediaModal(true)}
+                onOpenSceneSettings={() => setShowSceneSettings(true)}
+                onTriggerImportMedia={() => topMediaInputRef.current?.click()}
+                onCreateBlankProject={() => handleCreateBlankProject()}
+                onOpenLibrary={() => setShowLibraryModal(true)}
+              />
+              <PanelSplitter
+                orientation="vertical"
+                label="Resize Project and Effect Controls panel width"
+                value={effectiveLeftWidth}
+                min={180}
+                max={maxLeftWidth}
+                direction={1}
+                className="ae-left-splitter-slot"
+                onChange={(next) =>
+                  setPanelLayout((prev) => ({ ...prev, leftDockWidth: next }))
+                }
+                onReset={() =>
+                  setPanelLayout((prev) => ({
+                    ...prev,
+                    leftDockWidth: DEFAULT_PANEL_LAYOUT.leftDockWidth,
+                  }))
+                }
+              />
+            </>
+          )}
+
+          <ViewportStage
+            canvasRef={canvasRef}
+            project={activeProject}
+            projectName={activeProject?.scene.title || fileName}
+            stats={stats}
+            currentTimeMs={currentTimeMs}
+            checkerboard={checkerboard}
+            hasLocalSample={localStatus.hasSample}
+            sampleName={localStatus.sampleName}
+            isRecording={isRecording}
+            selectedLayerId={selectedLayerId}
+            selectedLayerState={selectedLayerState}
+            editor={editorActions}
+            showGizmo={showGizmo}
+            showHud={showHud}
+            effectCount={visibleEffectCount}
+            focused={focusedPanel === 'comp'}
+            onFocusPanel={() => setFocusedPanel('comp')}
+            onToggleGizmo={() => setShowGizmo((prev) => !prev)}
+            onToggleHud={() => setShowHud((prev) => !prev)}
+            onCreateBlankProject={() => handleCreateBlankProject()}
+            onSelectLayer={setSelectedLayerId}
+            onToggleCheckerboard={handleToggleCheckerboard}
+            onOpenXmlFile={handleOpenXmlFile}
+            onDropMediaFiles={handleDropMediaFilesOnStage}
+            onLoadLocalSample={() => void handleLoadLocalSample()}
+          />
+
+          {showRightDock && (
+            <>
+              <PanelSplitter
+                orientation="vertical"
+                label="Resize Preview and Properties panel width"
+                value={effectiveRightWidth}
+                min={220}
+                max={maxRightWidth}
+                direction={-1}
+                onChange={(next) =>
+                  setPanelLayout((prev) => ({ ...prev, rightDockWidth: next }))
+                }
+                onReset={() =>
+                  setPanelLayout((prev) => ({
+                    ...prev,
+                    rightDockWidth: DEFAULT_PANEL_LAYOUT.rightDockWidth,
+                  }))
+                }
+              />
+              <AeRightDock
+                project={activeProject}
+                catalog={builtInCatalog}
+                layerStates={layerStates}
+                stats={stats}
+                currentTimeMs={currentTimeMs}
+                selectedLayerId={selectedLayerId}
+                hiddenOverrides={hiddenOverrides}
+                isPlaying={isPlaying}
+                loop={loop}
+                playbackRate={playbackRate}
+                muted={muted}
+                bottomTab={rightBottomTab}
+                includeEffectsInProperties={!showLeftDock}
+                topHeight={panelLayout.rightTopHeight}
+                onTopHeightChange={(next) =>
+                  setPanelLayout((prev) => ({ ...prev, rightTopHeight: next }))
+                }
+                onResetTopHeight={() =>
+                  setPanelLayout((prev) => ({
+                    ...prev,
+                    rightTopHeight: DEFAULT_PANEL_LAYOUT.rightTopHeight,
+                  }))
+                }
+                focusedPanel={
+                  focusedPanel === 'right-top' || focusedPanel === 'right-bottom'
+                    ? focusedPanel
+                    : null
+                }
+                editor={editorActions}
+                onFocusTop={() => setFocusedPanel('right-top')}
+                onFocusBottom={() => setFocusedPanel('right-bottom')}
+                onBottomTabChange={setRightBottomTab}
+                onSelectLayer={setSelectedLayerId}
+                onToggleVisibility={handleToggleLayerVisibility}
+                onSeek={handleSeek}
+                onTogglePlay={handleTogglePlay}
+                onStepFrame={handleStepFrame}
+                onJumpStart={handleJumpStart}
+                onJumpEnd={handleJumpEnd}
+                onToggleLoop={() => setLoop((prev) => !prev)}
+                onChangePlaybackRate={setPlaybackRate}
+                onToggleMute={handleToggleMute}
+                onApplyEffectEntry={handleApplyCatalogEffectToSelected}
+              />
+            </>
+          )}
+        </main>
+
+        <PanelSplitter
+          orientation="horizontal"
+          label="Resize Timeline and Workspace height"
+          value={effectiveTimelineHeight}
+          min={132}
+          max={maxTimelineHeight}
+          direction={-1}
+          onChange={(next) =>
+            setPanelLayout((prev) => ({ ...prev, timelineHeight: next }))
+          }
+          onReset={() =>
+            setPanelLayout((prev) => ({
+              ...prev,
+              timelineHeight: DEFAULT_PANEL_LAYOUT.timelineHeight,
+            }))
+          }
+        />
+
+        {/* Band 4: Full-Width After Effects Timeline */}
+        <TimelineBar
           project={activeProject}
-          catalog={builtInCatalog}
-          layerStates={layerStates}
           currentTimeMs={currentTimeMs}
+          isPlaying={isPlaying}
+          loop={loop}
+          playbackRate={playbackRate}
+          muted={muted}
           selectedLayerId={selectedLayerId}
           hiddenOverrides={hiddenOverrides}
-          editor={editorActions}
-          onSelectLayer={setSelectedLayerId}
+          focused={focusedPanel === 'timeline'}
+          onFocusPanel={() => setFocusedPanel('timeline')}
+          gutterWidth={panelLayout.timelineGutterWidth}
+          onGutterWidthChange={(next) =>
+            setPanelLayout((prev) => ({ ...prev, timelineGutterWidth: next }))
+          }
+          onResetGutterWidth={() =>
+            setPanelLayout((prev) => ({
+              ...prev,
+              timelineGutterWidth: DEFAULT_PANEL_LAYOUT.timelineGutterWidth,
+            }))
+          }
           onToggleVisibility={handleToggleLayerVisibility}
+          onOpenLayerEffects={(layerId) => {
+            setSelectedLayerId(layerId);
+            if (showLeftDock) {
+              setLeftDockTab('effects');
+              setFocusedPanel('left');
+            } else {
+              setShowRightDock(true);
+              setRightBottomTab('properties');
+              setFocusedPanel('right-bottom');
+            }
+          }}
+          editor={editorActions}
+          getAudioWaveform={(uri, buckets) =>
+            rendererRef.current?.getAudioWaveform(uri, buckets) ?? null
+          }
+          waveformRevision={waveformRevision}
           onSeek={handleSeek}
+          onSeekKeyframe={(timeMs) => {
+            setIsPlaying(false);
+            handleSeek(timeMs);
+          }}
+          onTogglePlay={handleTogglePlay}
+          onStepFrame={handleStepFrame}
+          onJumpStart={handleJumpStart}
+          onJumpEnd={handleJumpEnd}
+          onToggleLoop={() => setLoop((prev) => !prev)}
+          onChangePlaybackRate={setPlaybackRate}
+          onToggleMute={handleToggleMute}
+          onSelectLayer={setSelectedLayerId}
         />
-      </main>
 
-      {/* Bottom NLE Timeline Dock */}
-      <TimelineBar
-        project={activeProject}
-        currentTimeMs={currentTimeMs}
-        isPlaying={isPlaying}
-        loop={loop}
-        playbackRate={playbackRate}
-        muted={muted}
-        selectedLayerId={selectedLayerId}
-        hiddenOverrides={hiddenOverrides}
-        editor={editorActions}
-        getAudioWaveform={(uri, buckets) =>
-          rendererRef.current?.getAudioWaveform(uri, buckets) ?? null
-        }
-        waveformRevision={waveformRevision}
-        onSeek={handleSeek}
-        onSeekKeyframe={timeMs => {
-          setIsPlaying(false);
-          handleSeek(timeMs);
-        }}
-        onTogglePlay={handleTogglePlay}
-        onStepFrame={handleStepFrame}
-        onJumpStart={handleJumpStart}
-        onJumpEnd={handleJumpEnd}
-        onToggleLoop={() => setLoop((prev) => !prev)}
-        onChangePlaybackRate={setPlaybackRate}
-        onToggleMute={handleToggleMute}
-        onSelectLayer={setSelectedLayerId}
-      />
+        {/* Media Relinker Modal */}
+        <MediaRelinkModal
+          open={showMediaModal}
+          project={project}
+          mediaAssets={mediaAssets}
+          onClose={() => setShowMediaModal(false)}
+          onLinkFile={handleLinkFile}
+          onAutoMatchFiles={handleAutoMatchFiles}
+          onGenerateSyntheticMissing={handleGenerateSyntheticMissing}
+          onGenerateSyntheticOne={handleGenerateSyntheticOne}
+        />
 
-      {/* Media Relinker Modal */}
-      <MediaRelinkModal
-        open={showMediaModal}
-        project={project}
-        mediaAssets={mediaAssets}
-        onClose={() => setShowMediaModal(false)}
-        onLinkFile={handleLinkFile}
-        onAutoMatchFiles={handleAutoMatchFiles}
-        onGenerateSyntheticMissing={handleGenerateSyntheticMissing}
-        onGenerateSyntheticOne={handleGenerateSyntheticOne}
-      />
+        {/* Export Modal Panel */}
+        <ExportPanel
+          open={showExportPanel}
+          project={activeProject}
+          rawXml={hasEdits || scenePath.length > 0 ? null : rawXml}
+          fileName={fileName}
+          canvasRef={canvasRef}
+          rendererRef={rendererRef}
+          currentTimeMs={currentTimeMs}
+          onClose={() => setShowExportPanel(false)}
+          onRecordingChange={handleRecordingChange}
+          onSeek={handleSeek}
+          onSerializeXml={(p) => serializeProject(projectRef.current ?? p)}
+        />
 
-      {/* Export Modal Panel */}
-      <ExportPanel
-        open={showExportPanel}
-        project={activeProject}
-        rawXml={hasEdits || scenePath.length > 0 ? null : rawXml}
-        fileName={fileName}
-        canvasRef={canvasRef}
-        rendererRef={rendererRef}
-        currentTimeMs={currentTimeMs}
-        onClose={() => setShowExportPanel(false)}
-        onRecordingChange={handleRecordingChange}
-        onSeek={handleSeek}
-        onSerializeXml={(p) => serializeProject(projectRef.current ?? p)}
-      />
+        {/* Easing & Cubic Bezier Curve Graph Editor */}
+        <CurveEditorModal
+          open={curveTarget !== null}
+          target={curveTarget}
+          copiedCurve={copiedCurve}
+          onCopyCurve={(easing) => {
+            setCopiedCurve(easing);
+            showToast('Copied easing curve');
+          }}
+          onApply={handleApplyCurveEasing}
+          onClose={() => setCurveTarget(null)}
+        />
 
-      {/* Easing & Cubic Bezier Curve Graph Editor */}
-      <CurveEditorModal
-        open={curveTarget !== null}
-        target={curveTarget}
-        copiedCurve={copiedCurve}
-        onCopyCurve={(easing) => {
-          setCopiedCurve(easing);
-          showToast('Copied easing curve');
-        }}
-        onApply={handleApplyCurveEasing}
-        onClose={() => setCurveTarget(null)}
-      />
+        {/* Searchable 315-Effect Browser */}
+        <AddEffectModal
+          open={addEffectLayerId !== null}
+          catalog={builtInCatalog}
+          onSelectEffect={handleSelectAddEffect}
+          onClose={() => setAddEffectLayerId(null)}
+        />
 
-      {/* Searchable 315-Effect Browser */}
-      <AddEffectModal
-        open={addEffectLayerId !== null}
-        catalog={builtInCatalog}
-        onSelectEffect={handleSelectAddEffect}
-        onClose={() => setAddEffectLayerId(null)}
-      />
+        {/* Scene Settings Modal */}
+        <SceneSettingsModal
+          open={showSceneSettings}
+          project={activeProject}
+          onApply={handleApplySceneSettings}
+          onClose={() => setShowSceneSettings(false)}
+        />
 
-      {/* Scene Settings Modal */}
-      <SceneSettingsModal
-        open={showSceneSettings}
-        project={activeProject}
-        onApply={handleApplySceneSettings}
-        onClose={() => setShowSceneSettings(false)}
-      />
+        {/* IndexedDB Project Library & Custom Fonts Modal */}
+        <ProjectLibraryModal
+          open={showLibraryModal}
+          activeProjectId={activeLibraryId}
+          hasActiveProject={project !== null}
+          projects={savedProjects}
+          fonts={savedFonts}
+          selectedLayerIsText={
+            Boolean(
+              selectedLayerId &&
+                activeProject?.layers.find((l) => l.id === selectedLayerId)?.tag === 'text',
+            )
+          }
+          autoSaveStatus={autoSaveStatus}
+          lastSavedAt={lastSavedAt}
+          onClose={() => setShowLibraryModal(false)}
+          onOpenProject={handleOpenSavedProject}
+          onSaveCurrentNow={() => persistCurrentProjectToLibrary({ silent: false })}
+          onDuplicateProject={handleDuplicateSavedProject}
+          onDeleteProject={handleDeleteSavedProject}
+          onCreateNewProject={() => handleCreateBlankProject()}
+          onUploadFonts={handleUploadFonts}
+          onDeleteFont={handleDeleteFont}
+          onApplyFontToSelectedText={handleApplyFontToSelectedText}
+        />
 
-      {/* IndexedDB Project Library & Custom Fonts Modal */}
-      <ProjectLibraryModal
-        open={showLibraryModal}
-        activeProjectId={activeLibraryId}
-        hasActiveProject={project !== null}
-        projects={savedProjects}
-        fonts={savedFonts}
-        selectedLayerIsText={
-          Boolean(
-            selectedLayerId &&
-              activeProject?.layers.find((l) => l.id === selectedLayerId)?.tag === 'text',
-          )
-        }
-        autoSaveStatus={autoSaveStatus}
-        lastSavedAt={lastSavedAt}
-        onClose={() => setShowLibraryModal(false)}
-        onOpenProject={handleOpenSavedProject}
-        onSaveCurrentNow={() => persistCurrentProjectToLibrary({ silent: false })}
-        onDuplicateProject={handleDuplicateSavedProject}
-        onDeleteProject={handleDeleteSavedProject}
-        onCreateNewProject={handleCreateBlankProject}
-        onUploadFonts={handleUploadFonts}
-        onDeleteFont={handleDeleteFont}
-        onApplyFontToSelectedText={handleApplyFontToSelectedText}
-      />
+        {/* Keyboard Shortcuts & About Overshoot Dialog */}
+        {showHelpModal && (
+          <div
+            className="wm-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Keyboard Shortcuts and About Overshoot"
+            onClick={() => setShowHelpModal(false)}
+          >
+            <div className="wm-modal wm-modal-sm" onClick={(e) => e.stopPropagation()}>
+              <div className="wm-modal-header">
+                <div className="wm-modal-title-group">
+                  <h3>Overshoot — Shortcuts &amp; About</h3>
+                  <span className="wm-modal-sub">
+                    WebGL 2 Alight Motion XML Compositor · {visibleEffectCount} real-time effects
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="wm-icon-btn"
+                  aria-label="Close help dialog"
+                  onClick={() => setShowHelpModal(false)}
+                >
+                  <CloseIcon size={13} />
+                </button>
+              </div>
+              <div className="wm-modal-body">
+                <div className="wm-insp-section">
+                  <div className="wm-insp-section-title">
+                    <span>Keyboard Shortcuts</span>
+                  </div>
+                  <div className="wm-kv-grid">
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Play / Pause preview</span>
+                      <span className="wm-kv-val wm-mono">Space</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Step 1 frame / 10 frames</span>
+                      <span className="wm-kv-val wm-mono">Left / Right (+Shift)</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Jump to Start / End</span>
+                      <span className="wm-kv-val wm-mono">Home / End</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Undo / Redo</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+Z / Ctrl+Shift+Z</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Mute / Unmute audio</span>
+                      <span className="wm-kv-val wm-mono">M</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Nudge selected keyframe</span>
+                      <span className="wm-kv-val wm-mono">Left / Right in Keyframes</span>
+                    </div>
+                  </div>
+                </div>
 
-      {/* Floating Toasts / Errors */}
+                <div className="wm-insp-section">
+                  <div className="wm-insp-section-title">
+                    <span>Engine &amp; Export</span>
+                  </div>
+                  <div className="wm-kv-grid">
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Renderer</span>
+                      <span className="wm-kv-val">WebGL 2 (local browser GPU)</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Project storage</span>
+                      <span className="wm-kv-val">IndexedDB local library</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Outputs</span>
+                      <span className="wm-kv-val">MP4 (WebCodecs), WebM, PNG, XML</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Floating Toasts / Errors (Visible across Home & Editor) */}
       {(errorMessage || toastMessage) && (
         <div className="wm-toast-stack" role="status" aria-live="polite">
           {errorMessage && (
@@ -2101,7 +2546,7 @@ export function App() {
                 onClick={() => setErrorMessage('')}
                 aria-label="Dismiss error"
               >
-                ✕
+                <CloseIcon size={12} />
               </button>
             </div>
           )}
@@ -2114,7 +2559,7 @@ export function App() {
                 onClick={() => setToastMessage('')}
                 aria-label="Dismiss message"
               >
-                ✕
+                <CloseIcon size={12} />
               </button>
             </div>
           )}
