@@ -81,6 +81,7 @@ export interface AeTopChromeProps {
   ramPreviewBuilding?: boolean;
   onRamPreview?: () => void;
   onClearRamCache?: () => void;
+  onClearDiskCache?: () => void;
   onStepFrame: (delta: number) => void;
   onJumpStart: () => void;
   onJumpEnd: () => void;
@@ -179,6 +180,7 @@ export function AeTopChrome({
   ramPreviewBuilding = false,
   onRamPreview,
   onClearRamCache,
+  onClearDiskCache,
   onStepFrame,
   onJumpStart,
   onJumpEnd,
@@ -298,6 +300,12 @@ export function AeTopChrome({
         label: 'Purge RAM Cache',
         disabled: !hasProject || !onClearRamCache,
         onClick: () => onClearRamCache?.(),
+      },
+      {
+        kind: 'item',
+        label: 'Purge Disk Cache',
+        disabled: !onClearDiskCache,
+        onClick: () => onClearDiskCache?.(),
       },
       {
         kind: 'item',

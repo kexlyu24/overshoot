@@ -1468,6 +1468,11 @@ button {
   z-index: 5;
 }
 
+.wm-ram-cache-seg.is-disk {
+  background: #4a8fe0;
+  z-index: 4;
+}
+
 .wm-bookmark-pin {
   position: absolute;
   top: 3px;

@@ -189,10 +189,18 @@ export interface AmSceneRenderer {
   setAudioMuted(muted: boolean): void;
   setCheckerboard(enabled: boolean): void;
   /**
-   * Increases whenever something changes what a frame would look like (project, visibility,
-   * checkerboard, media, fonts, catalog). Frame caches compare it to know when they are stale.
+   * Increases whenever something other than the project itself changes what a frame would look
+   * like (visibility overrides, checkerboard, media, fonts, catalog). Frame caches key on it plus
+   * the (immutable) project object to know when they are stale.
    */
   getContentRevision(): number;
+  /**
+   * The part of the content revision caused by resources rather than settings: fonts loaded, media
+   * linked, catalog or GPU context changes. Persistent caches use it to drop frames rendered before.
+   */
+  getResourceRevision(): number;
+  /** The composition currently being rendered. */
+  getProject(): AmProject | null;
   /** Shows an already-rendered frame (e.g. from a RAM preview cache) on the canvas, scaled to fill it. */
   presentImage(image: ImageBitmap): void;
   resize(width: number, height: number): void;

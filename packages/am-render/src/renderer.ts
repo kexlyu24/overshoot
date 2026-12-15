@@ -476,6 +476,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   private visibilityOverrides = new Map<string, boolean>();
   private lastRenderedTimeMs = 0;
   private contentRevision = 0;
+  private resourceRevision = 0;
   private presentTexture: WebGLTexture | null = null;
   private contextLost = false;
   private disposed = false;
@@ -514,7 +515,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     };
     this.textRasterizer = new TextRasterizer(gl, {
       onFontLoaded: () => {
-        this.contentRevision += 1;
+        this.bumpResourceRevision();
         triggerAsyncRerender();
       },
     });
@@ -536,7 +537,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     };
     this.handleContextRestored = (): void => {
       this.contextLost = false;
-      this.contentRevision += 1;
+      this.bumpResourceRevision();
       this.presentTexture = null;
       this.fboPool.clearUnused();
       this.effectRunner.clearCache();
@@ -550,6 +551,20 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
   getContentRevision(): number {
     return this.contentRevision;
+  }
+
+  getResourceRevision(): number {
+    return this.resourceRevision;
+  }
+
+  /** Fonts, media, catalog or GPU context changed: frames may differ even for an identical project. */
+  private bumpResourceRevision(): void {
+    this.contentRevision += 1;
+    this.resourceRevision += 1;
+  }
+
+  getProject(): AmProject | null {
+    return this.project;
   }
 
   presentImage(image: ImageBitmap): void {
@@ -582,7 +597,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   setCatalog(catalog: EffectCatalog): void {
-    this.contentRevision += 1;
+    this.bumpResourceRevision();
     this.catalog.setCatalog(catalog);
     this.effectRunner.clearCache();
     this.jsSandbox.clearCache();
@@ -610,7 +625,6 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   setProject(project: AmProject | null): void {
-    this.contentRevision += 1;
     this.project = project;
     this.visibilityOverrides.clear();
     this.shapeRasterizer.clearCache(this.gl);
@@ -630,7 +644,6 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
    * clearing stale static vector caches and resizing only if dimensions changed.
    */
   updateProject(project: AmProject): void {
-    if (project !== this.project) this.contentRevision += 1;
     const prev = this.project;
     this.project = project;
     this.shapeRasterizer.clearCache(this.gl);
@@ -646,12 +659,16 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   setLayerVisibilityOverride(layerId: string, hidden: boolean | null): void {
-    this.contentRevision += 1;
+    // Only real changes count: callers reset overrides in bulk (e.g. on scene navigation).
+    const previous = this.visibilityOverrides.get(layerId);
     if (hidden === null) {
+      if (previous === undefined) return;
       this.visibilityOverrides.delete(layerId);
     } else {
+      if (previous === hidden) return;
       this.visibilityOverrides.set(layerId, hidden);
     }
+    this.contentRevision += 1;
   }
 
   setCheckerboard(enabled: boolean): void {
@@ -684,7 +701,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     fileName?: string,
   ): Promise<MediaAssetEntry> {
     const entry = await this.mediaManager.linkFile(uri, file, fileName);
-    this.contentRevision += 1;
+    this.bumpResourceRevision();
     if (entry.kind === 'video') {
       try {
         const buf = await file.arrayBuffer();
@@ -701,12 +718,12 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     el: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
     fileName?: string,
   ): MediaAssetEntry {
-    this.contentRevision += 1;
+    this.bumpResourceRevision();
     return this.mediaManager.linkElement(uri, el, fileName);
   }
 
   generateSyntheticMedia(uri: string, label?: string): MediaAssetEntry {
-    this.contentRevision += 1;
+    this.bumpResourceRevision();
     return this.mediaManager.generateSynthetic(uri, label);
   }
 
@@ -719,7 +736,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     data: ArrayBuffer | Uint8Array,
   ): Promise<boolean> {
     const ok = await this.textRasterizer.registerImportedFont(name, data);
-    this.contentRevision += 1;
+    this.bumpResourceRevision();
     return ok;
   }
 
