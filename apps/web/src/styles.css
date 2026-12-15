@@ -1459,6 +1459,15 @@ button {
   pointer-events: none;
 }
 
+.wm-ram-cache-seg {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  background: #3fbf6a;
+  pointer-events: none;
+  z-index: 5;
+}
+
 .wm-bookmark-pin {
   position: absolute;
   top: 3px;

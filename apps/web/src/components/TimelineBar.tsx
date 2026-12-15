@@ -66,6 +66,8 @@ export interface TimelineBarProps {
   editor?: ProjectEditorActions;
   getAudioWaveform?: (uri: string, bucketCount?: number) => { peaks: Float32Array; durationSec: number } | null;
   waveformRevision?: number;
+  /** RAM-preview-cached `[startMs, endMs]` runs, drawn as a green bar on the ruler. */
+  ramCachedRanges?: ReadonlyArray<readonly [number, number]>;
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2] as const;
@@ -333,6 +335,7 @@ export function TimelineBar({
   editor,
   getAudioWaveform,
   waveformRevision,
+  ramCachedRanges,
 }: TimelineBarProps) {
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -1111,6 +1114,19 @@ export function TimelineBar({
                     )}
                   </div>
                 ))}
+
+                {totalTime > 0 &&
+                  ramCachedRanges?.map(([startMs, endMs]) => (
+                    <span
+                      key={startMs}
+                      className="wm-ram-cache-seg"
+                      aria-hidden="true"
+                      style={{
+                        left: `${Math.max(0, (startMs / totalTime) * 100)}%`,
+                        width: `${Math.max(0, ((Math.min(endMs, totalTime) - startMs) / totalTime) * 100)}%`,
+                      }}
+                    />
+                  ))}
 
                 {sortedBookmarks.map((bmMs, idx) => {
                   const pct = totalTime > 0 ? Math.min(100, Math.max(0, (bmMs / totalTime) * 100)) : 0;

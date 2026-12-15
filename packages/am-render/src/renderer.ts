@@ -475,6 +475,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   private maxTextureSize: number;
   private visibilityOverrides = new Map<string, boolean>();
   private lastRenderedTimeMs = 0;
+  private contentRevision = 0;
+  private presentTexture: WebGLTexture | null = null;
   private contextLost = false;
   private disposed = false;
   private readonly onAsyncFrameReady?: (stats: RenderStats) => void;
@@ -511,7 +513,10 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       this.onAsyncFrameReady?.(stats);
     };
     this.textRasterizer = new TextRasterizer(gl, {
-      onFontLoaded: triggerAsyncRerender,
+      onFontLoaded: () => {
+        this.contentRevision += 1;
+        triggerAsyncRerender();
+      },
     });
     this.audioEngine = new AmAudioEngine();
     this.audioEngine.setOnAudioDecoded(options?.onAudioDecoded);
@@ -531,6 +536,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     };
     this.handleContextRestored = (): void => {
       this.contextLost = false;
+      this.contentRevision += 1;
+      this.presentTexture = null;
       this.fboPool.clearUnused();
       this.effectRunner.clearCache();
       this.shapeRasterizer.clearCache(this.gl);
@@ -541,7 +548,43 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
   }
 
+  getContentRevision(): number {
+    return this.contentRevision;
+  }
+
+  presentImage(image: ImageBitmap): void {
+    if (this.disposed || this.contextLost || this.gl.isContextLost()) return;
+    const gl = this.gl;
+    this.resize(image.width, image.height);
+    if (!this.presentTexture) {
+      this.presentTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.presentTexture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.presentTexture);
+    // Flip so the image matches FBO orientation; the canvas snapshot is premultiplied like the canvas.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    applyNativeGlBlend(gl, 'normal');
+    this.quad.drawFullscreenTexture(this.presentTexture!, 1.0, false);
+  }
+
   setCatalog(catalog: EffectCatalog): void {
+    this.contentRevision += 1;
     this.catalog.setCatalog(catalog);
     this.effectRunner.clearCache();
     this.jsSandbox.clearCache();
@@ -569,6 +612,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   setProject(project: AmProject | null): void {
+    this.contentRevision += 1;
     this.project = project;
     this.visibilityOverrides.clear();
     this.shapeRasterizer.clearCache(this.gl);
@@ -588,6 +632,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
    * clearing stale static vector caches and resizing only if dimensions changed.
    */
   updateProject(project: AmProject): void {
+    if (project !== this.project) this.contentRevision += 1;
     const prev = this.project;
     this.project = project;
     this.shapeRasterizer.clearCache(this.gl);
@@ -603,6 +648,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   setLayerVisibilityOverride(layerId: string, hidden: boolean | null): void {
+    this.contentRevision += 1;
     if (hidden === null) {
       this.visibilityOverrides.delete(layerId);
     } else {
@@ -611,6 +657,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   }
 
   setCheckerboard(enabled: boolean): void {
+    if (enabled !== this.checkerboard) this.contentRevision += 1;
     this.checkerboard = enabled;
   }
 
@@ -639,6 +686,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     fileName?: string,
   ): Promise<MediaAssetEntry> {
     const entry = await this.mediaManager.linkFile(uri, file, fileName);
+    this.contentRevision += 1;
     if (entry.kind === 'video') {
       try {
         const buf = await file.arrayBuffer();
@@ -655,10 +703,12 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     el: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
     fileName?: string,
   ): MediaAssetEntry {
+    this.contentRevision += 1;
     return this.mediaManager.linkElement(uri, el, fileName);
   }
 
   generateSyntheticMedia(uri: string, label?: string): MediaAssetEntry {
+    this.contentRevision += 1;
     return this.mediaManager.generateSynthetic(uri, label);
   }
 
@@ -670,7 +720,9 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     name: string,
     data: ArrayBuffer | Uint8Array,
   ): Promise<boolean> {
-    return this.textRasterizer.registerImportedFont(name, data);
+    const ok = await this.textRasterizer.registerImportedFont(name, data);
+    this.contentRevision += 1;
+    return ok;
   }
 
   getAudioWaveform(uri: string, bucketCount?: number): AudioWaveformData | null {
@@ -1048,6 +1100,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     this.effectRunner.dispose();
     this.quad.dispose();
     this.fboPool.dispose();
+    if (this.presentTexture) this.gl.deleteTexture(this.presentTexture);
+    this.presentTexture = null;
     this.project = null;
   }
 
