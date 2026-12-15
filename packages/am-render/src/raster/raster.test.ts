@@ -726,6 +726,83 @@ describe('MediaManager offline video seek and mipmaps', () => {
     expect(fakeVideo.currentTime).toBe(beforeSeek);
   });
 
+  it('plays videos during playback instead of seeking every frame, and pauses them on stop', () => {
+    class FakeVideoElement {
+      public readyState = 4;
+      public duration = 8;
+      public videoWidth = 540;
+      public videoHeight = 960;
+      public seeking = false;
+      public paused = true;
+      public playbackRate = 1;
+      public seeks = 0;
+      private _currentTime = 0;
+      get currentTime(): number {
+        return this._currentTime;
+      }
+      set currentTime(val: number) {
+        this._currentTime = val;
+        this.seeks += 1;
+      }
+      advance(sec: number): void {
+        this._currentTime += sec;
+      }
+      play(): Promise<void> {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause(): void {
+        this.paused = true;
+      }
+      addEventListener(): void {}
+      removeEventListener(): void {}
+      removeAttribute(): void {}
+      load(): void {}
+    }
+    (globalThis as Record<string, unknown>).HTMLVideoElement = FakeVideoElement;
+    const fakeGl = {
+      createTexture: () => ({}),
+      activeTexture: vi.fn(),
+      bindTexture: vi.fn(),
+      pixelStorei: vi.fn(),
+      texParameteri: vi.fn(),
+      texImage2D: vi.fn(),
+      generateMipmap: vi.fn(),
+    } as unknown as WebGL2RenderingContext;
+
+    const mgr = new MediaManager();
+    const video = new FakeVideoElement();
+    mgr.linkElement('vid:clip.mp4', video as unknown as HTMLVideoElement, 'clip.mp4');
+
+    mgr.setPlayback(true, 2);
+    for (let frame = 1; frame <= 60; frame++) {
+      video.advance(1 / 60);
+      mgr.beginFrame();
+      mgr.getTextureForUri(fakeGl, 'vid:clip.mp4', (frame * 1000) / 60);
+      mgr.endFrame();
+    }
+    expect(video.paused).toBe(false);
+    expect(video.playbackRate).toBe(2);
+    expect(video.seeks).toBe(0);
+
+    // A jump (loop wrap / scrub while playing) resyncs with one seek
+    mgr.beginFrame();
+    mgr.getTextureForUri(fakeGl, 'vid:clip.mp4', 4000);
+    mgr.endFrame();
+    expect(video.seeks).toBe(1);
+
+    // Layer no longer active this frame -> its video pauses
+    mgr.beginFrame();
+    mgr.endFrame();
+    expect(video.paused).toBe(true);
+
+    // Stopping playback returns to exact per-frame seeking
+    mgr.setPlayback(false);
+    mgr.getTextureForUri(fakeGl, 'vid:clip.mp4', 1234);
+    expect(video.paused).toBe(true);
+    expect(video.currentTime).toBeCloseTo(1.234, 3);
+  });
+
   it('generates mipmaps with LINEAR_MIPMAP_LINEAR for static images but keeps LINEAR for videos', () => {
     class FakeImageElement {
       public naturalWidth = 1080;
