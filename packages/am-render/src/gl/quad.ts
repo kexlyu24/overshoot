@@ -4,6 +4,7 @@ import type {
   Matrix3x3,
   Rect,
   SolidColor,
+  Vec2,
 } from '@web-motion/am-core';
 import type { IQuadRenderer } from '../internal.js';
 
@@ -92,6 +93,7 @@ layout(location = 1) in vec2 a_uv;
 
 uniform mat3 u_matrix;
 uniform vec2 u_viewport;
+uniform vec2 u_viewportOrigin;
 
 out vec2 v_uv;
 
@@ -100,8 +102,8 @@ void main() {
   float invW = transformed.z != 0.0 ? (1.0 / transformed.z) : 1.0;
   vec2 scenePos = transformed.xy * invW;
   vec2 ndc = vec2(
-    (scenePos.x / max(u_viewport.x, 1.0)) * 2.0 - 1.0,
-    1.0 - (scenePos.y / max(u_viewport.y, 1.0)) * 2.0
+    ((scenePos.x - u_viewportOrigin.x) / max(u_viewport.x, 1.0)) * 2.0 - 1.0,
+    1.0 - ((scenePos.y - u_viewportOrigin.y) / max(u_viewport.y, 1.0)) * 2.0
   );
   gl_Position = vec4(ndc, 0.0, 1.0);
   v_uv = a_uv;
@@ -136,11 +138,13 @@ layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
 
 uniform int u_flipY;
+uniform vec4 u_uvRect;
 out vec2 v_uv;
 
 void main() {
   gl_Position = vec4(a_pos, 0.0, 1.0);
-  v_uv = u_flipY != 0 ? vec2(a_uv.x, 1.0 - a_uv.y) : a_uv;
+  vec2 baseUv = u_flipY != 0 ? vec2(a_uv.x, 1.0 - a_uv.y) : a_uv;
+  v_uv = mix(u_uvRect.xy, u_uvRect.zw, baseUv);
 }
 `;
 
@@ -328,6 +332,7 @@ export class QuadRenderer implements IQuadRenderer {
   private readonly texLocs: {
     matrix: WebGLUniformLocation | null;
     viewport: WebGLUniformLocation | null;
+    viewportOrigin: WebGLUniformLocation | null;
     texture: WebGLUniformLocation | null;
     opacity: WebGLUniformLocation | null;
     hasTint: WebGLUniformLocation | null;
@@ -335,12 +340,14 @@ export class QuadRenderer implements IQuadRenderer {
   };
   private readonly fsLocs: {
     flipY: WebGLUniformLocation | null;
+    uvRect: WebGLUniformLocation | null;
     texture: WebGLUniformLocation | null;
     opacity: WebGLUniformLocation | null;
   };
   private readonly gradLocs: {
     matrix: WebGLUniformLocation | null;
     viewport: WebGLUniformLocation | null;
+    viewportOrigin: WebGLUniformLocation | null;
     gradType: WebGLUniformLocation | null;
     start: WebGLUniformLocation | null;
     end: WebGLUniformLocation | null;
@@ -351,6 +358,7 @@ export class QuadRenderer implements IQuadRenderer {
   };
   private readonly checkerLocs: {
     flipY: WebGLUniformLocation | null;
+    uvRect: WebGLUniformLocation | null;
     cellSize: WebGLUniformLocation | null;
     colorA: WebGLUniformLocation | null;
     colorB: WebGLUniformLocation | null;
@@ -369,6 +377,7 @@ export class QuadRenderer implements IQuadRenderer {
     this.texLocs = {
       matrix: gl.getUniformLocation(this.texProgram, 'u_matrix'),
       viewport: gl.getUniformLocation(this.texProgram, 'u_viewport'),
+      viewportOrigin: gl.getUniformLocation(this.texProgram, 'u_viewportOrigin'),
       texture: gl.getUniformLocation(this.texProgram, 'u_texture'),
       opacity: gl.getUniformLocation(this.texProgram, 'u_opacity'),
       hasTint: gl.getUniformLocation(this.texProgram, 'u_hasTint'),
@@ -376,12 +385,14 @@ export class QuadRenderer implements IQuadRenderer {
     };
     this.fsLocs = {
       flipY: gl.getUniformLocation(this.fsProgram, 'u_flipY'),
+      uvRect: gl.getUniformLocation(this.fsProgram, 'u_uvRect'),
       texture: gl.getUniformLocation(this.fsProgram, 'u_texture'),
       opacity: gl.getUniformLocation(this.fsProgram, 'u_opacity'),
     };
     this.gradLocs = {
       matrix: gl.getUniformLocation(this.gradProgram, 'u_matrix'),
       viewport: gl.getUniformLocation(this.gradProgram, 'u_viewport'),
+      viewportOrigin: gl.getUniformLocation(this.gradProgram, 'u_viewportOrigin'),
       gradType: gl.getUniformLocation(this.gradProgram, 'u_gradType'),
       start: gl.getUniformLocation(this.gradProgram, 'u_start'),
       end: gl.getUniformLocation(this.gradProgram, 'u_end'),
@@ -392,6 +403,7 @@ export class QuadRenderer implements IQuadRenderer {
     };
     this.checkerLocs = {
       flipY: gl.getUniformLocation(this.checkerProgram, 'u_flipY'),
+      uvRect: gl.getUniformLocation(this.checkerProgram, 'u_uvRect'),
       cellSize: gl.getUniformLocation(this.checkerProgram, 'u_cellSize'),
       colorA: gl.getUniformLocation(this.checkerProgram, 'u_colorA'),
       colorB: gl.getUniformLocation(this.checkerProgram, 'u_colorB'),
@@ -448,19 +460,28 @@ export class QuadRenderer implements IQuadRenderer {
     texAspect = 1,
     tintColor?: SolidColor,
     flipY = false,
+    viewportOrigin?: Vec2,
+    srcUvRect?: Rect,
   ): void {
     if (this.disposed || opacity <= 0) return;
 
     const gl = this.gl;
     const { bounds: q, uv } = computeCropQuad(bounds, cropMode, texAspect);
-    const vTop = flipY ? 1 - uv.top : uv.top;
-    const vBottom = flipY ? 1 - uv.bottom : uv.bottom;
+    const rawVTop = flipY ? 1 - uv.top : uv.top;
+    const rawVBottom = flipY ? 1 - uv.bottom : uv.bottom;
+    const u0 = srcUvRect ? srcUvRect.left + (srcUvRect.right - srcUvRect.left) * uv.left : uv.left;
+    const u1 = srcUvRect ? srcUvRect.left + (srcUvRect.right - srcUvRect.left) * uv.right : uv.right;
+    const vTop = srcUvRect ? srcUvRect.top + (srcUvRect.bottom - srcUvRect.top) * rawVTop : rawVTop;
+    const vBottom = srcUvRect
+      ? srcUvRect.top + (srcUvRect.bottom - srcUvRect.top) * rawVBottom
+      : rawVBottom;
 
-    this.uploadQuadVertices(q.left, q.top, q.right, q.bottom, uv.left, vTop, uv.right, vBottom);
+    this.uploadQuadVertices(q.left, q.top, q.right, q.bottom, u0, vTop, u1, vBottom);
 
     gl.useProgram(this.texProgram);
     gl.uniformMatrix3fv(this.texLocs.matrix, false, rowMajorToColumnMajorMat3(matrix, this.mat3Scratch));
     gl.uniform2f(this.texLocs.viewport, viewportWidth, viewportHeight);
+    gl.uniform2f(this.texLocs.viewportOrigin, viewportOrigin?.x ?? 0, viewportOrigin?.y ?? 0);
     gl.uniform1f(this.texLocs.opacity, opacity);
     if (tintColor) {
       gl.uniform1i(this.texLocs.hasTint, 1);
@@ -479,12 +500,24 @@ export class QuadRenderer implements IQuadRenderer {
     gl.bindVertexArray(null);
   }
 
-  drawFullscreenTexture(texture: WebGLTexture, opacity = 1, flipY = false): void {
+  drawFullscreenTexture(
+    texture: WebGLTexture,
+    opacity = 1,
+    flipY = false,
+    srcUvRect?: Rect,
+  ): void {
     if (this.disposed || opacity <= 0) return;
 
     const gl = this.gl;
     gl.useProgram(this.fsProgram);
     gl.uniform1i(this.fsLocs.flipY, flipY ? 1 : 0);
+    gl.uniform4f(
+      this.fsLocs.uvRect,
+      srcUvRect?.left ?? 0,
+      srcUvRect?.top ?? 0,
+      srcUvRect?.right ?? 1,
+      srcUvRect?.bottom ?? 1,
+    );
     gl.uniform1f(this.fsLocs.opacity, opacity);
 
     gl.activeTexture(gl.TEXTURE0);
@@ -503,6 +536,7 @@ export class QuadRenderer implements IQuadRenderer {
     viewportWidth: number,
     viewportHeight: number,
     opacity: number,
+    viewportOrigin?: Vec2,
   ): void {
     if (this.disposed || opacity <= 0) return;
 
@@ -530,6 +564,7 @@ export class QuadRenderer implements IQuadRenderer {
     gl.useProgram(this.gradProgram);
     gl.uniformMatrix3fv(this.gradLocs.matrix, false, rowMajorToColumnMajorMat3(matrix, this.mat3Scratch));
     gl.uniform2f(this.gradLocs.viewport, viewportWidth, viewportHeight);
+    gl.uniform2f(this.gradLocs.viewportOrigin, viewportOrigin?.x ?? 0, viewportOrigin?.y ?? 0);
     gl.uniform1i(this.gradLocs.gradType, gradType);
     gl.uniform2f(this.gradLocs.start, gradient.startPoint.x, gradient.startPoint.y);
     gl.uniform2f(this.gradLocs.end, gradient.endPoint.x, gradient.endPoint.y);
@@ -549,6 +584,7 @@ export class QuadRenderer implements IQuadRenderer {
     const gl = this.gl;
     gl.useProgram(this.checkerProgram);
     gl.uniform1i(this.checkerLocs.flipY, 0);
+    gl.uniform4f(this.checkerLocs.uvRect, 0, 0, 1, 1);
     gl.uniform1f(this.checkerLocs.cellSize, Math.max(2, cellSize));
     // Neutral subtle transparency checkerboard (premultiplied alpha = 1)
     gl.uniform4f(this.checkerLocs.colorA, 0.16, 0.17, 0.2, 1.0);

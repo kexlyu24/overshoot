@@ -32,6 +32,23 @@ export interface IFboPool {
   dispose(): void;
 }
 
+export interface OverdrawViewport {
+  /** Logical scene X/Y origin of the FBO (negative when overdraw > 0). */
+  readonly left: number;
+  readonly top: number;
+  /** Logical scene width/height covered by the FBO (`sceneW * (1 + 2 * marginX)`). */
+  readonly width: number;
+  readonly height: number;
+  /** Non-overdraw target render dimensions (for `acPreviewSize`, matching AM `OT2.java`). */
+  readonly viewWidth: number;
+  readonly viewHeight: number;
+  /** Effective fractional overdraw margin on each side: `(fboW - viewW) / (2 * viewW)`. */
+  readonly marginX: number;
+  readonly marginY: number;
+  /** UV sub-rectangle inside the FBO corresponding to the visible `[0..1]` composition frame. */
+  readonly contentUv: Rect;
+}
+
 export interface IQuadRenderer {
   drawTexture(
     texture: WebGLTexture,
@@ -44,8 +61,15 @@ export interface IQuadRenderer {
     texAspect?: number,
     tintColor?: SolidColor,
     flipY?: boolean,
+    viewportOrigin?: Vec2,
+    srcUvRect?: Rect,
   ): void;
-  drawFullscreenTexture(texture: WebGLTexture, opacity?: number, flipY?: boolean): void;
+  drawFullscreenTexture(
+    texture: WebGLTexture,
+    opacity?: number,
+    flipY?: boolean,
+    srcUvRect?: Rect,
+  ): void;
   drawGradient(
     gradient: AmGradientValue,
     bounds: Rect,
@@ -53,6 +77,7 @@ export interface IQuadRenderer {
     viewportWidth: number,
     viewportHeight: number,
     opacity: number,
+    viewportOrigin?: Vec2,
   ): void;
   drawCheckerboard(viewportWidth: number, viewportHeight: number, cellSize?: number): void;
   dispose(): void;
@@ -74,6 +99,10 @@ export interface EffectRunInput {
   backingStore?: IFboTarget | null;
   scene: AmSceneMeta;
   layer: AmLayer;
+  /** Exact evaluated local-space bounding box of `layer` (`SceneElementKt.boundsInScene`). */
+  layerBounds?: Rect;
+  /** Active overdraw viewport for the current render pass (controls `acTransform`/`acVtoRSpace`). */
+  overdraw?: OverdrawViewport;
   transform: AmEvaluatedTransform;
   transMatrix: Matrix3x3;
   timeMs: number;

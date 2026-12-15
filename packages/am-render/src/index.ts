@@ -19,6 +19,9 @@ export {
 } from './gl/shaderCompiler.js';
 export {
   EffectRunner,
+  computeLayerSpaceMatrices,
+  computeOverdrawMatrices,
+  estimateLayerLocalBounds,
   edgeDecorationsToSyntheticEffects,
   type EvaluatedEdgeDecoration,
   type EdgeDecorationConversionOptions,
@@ -65,5 +68,7 @@ export {
   WebGL2SceneRenderer,
   createSceneRenderer,
   createRenderer,
+  createOverdrawViewport,
+  getEffectOverdrawConfig,
 } from './renderer.js';
 export { parseAmColor } from '@web-motion/am-core';

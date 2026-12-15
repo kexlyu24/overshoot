@@ -44,7 +44,7 @@ import type {
   RenderFrameOptions,
   RenderStats,
 } from './types.js';
-import type { IFboTarget } from './internal.js';
+import type { IFboTarget, OverdrawViewport } from './internal.js';
 import { EffectCatalogRegistry } from './catalog.js';
 import { FboPool } from './gl/fboPool.js';
 import { QuadRenderer } from './gl/quad.js';
@@ -226,6 +226,174 @@ function findActiveEffect(layer: AmLayer, effectId: string): AmEffect | undefine
     if (!fx.hidden && fx.id === effectId) return fx;
   }
   return undefined;
+}
+
+interface RenderSceneResult {
+  fbo: IFboTarget;
+  contentUv: Rect;
+}
+
+/**
+ * Reads Alight Motion's `overdraw` and `max-overdraw` / `maxOverdraw` metadata from
+ * an effect catalog entry (`VisualEffectParserKt.java:162-175`).
+ */
+export function getEffectOverdrawConfig(
+  entry: EffectCatalogEntry | undefined,
+): { enabled: boolean; maxOverdraw: number } {
+  if (!entry?.extraAttrs) return { enabled: false, maxOverdraw: 0 };
+  if (entry.extraAttrs.overdraw !== 'true') {
+    return { enabled: false, maxOverdraw: 0 };
+  }
+  const rawMax = entry.extraAttrs['max-overdraw'] ?? entry.extraAttrs.maxOverdraw;
+  const parsed = rawMax !== undefined ? parseFloat(rawMax) : NaN;
+  const maxOverdraw = Number.isFinite(parsed) && parsed > 0 ? parsed : 0.5;
+  return { enabled: true, maxOverdraw };
+}
+
+/**
+ * Allocates integer-symmetric overdraw pixel margins around `(viewW, viewH)` capped by
+ * `maxTextureSize` (`OT2.java:479-515`), keeping exact 1:1 texel alignment for the visible
+ * `[0..1]` composition frame inside `contentUv`.
+ */
+export function createOverdrawViewport(
+  sceneW: number,
+  sceneH: number,
+  viewW: number,
+  viewH: number,
+  overdrawFactor: number,
+  maxTextureSize: number,
+): { fboW: number; fboH: number; viewport: OverdrawViewport } {
+  const safeSceneW = Math.max(1, sceneW);
+  const safeSceneH = Math.max(1, sceneH);
+  const safeViewW = Math.max(1, Math.round(viewW));
+  const safeViewH = Math.max(1, Math.round(viewH));
+  const clampedOverdraw = Math.max(0, Math.min(overdrawFactor, 1.0));
+
+  if (clampedOverdraw <= 1e-6) {
+    return {
+      fboW: safeViewW,
+      fboH: safeViewH,
+      viewport: {
+        left: 0,
+        top: 0,
+        width: safeSceneW,
+        height: safeSceneH,
+        viewWidth: safeViewW,
+        viewHeight: safeViewH,
+        marginX: 0,
+        marginY: 0,
+        contentUv: { left: 0, top: 0, right: 1, bottom: 1 },
+      },
+    };
+  }
+
+  const rawMarginPxX = Math.round(safeViewW * clampedOverdraw);
+  const rawMarginPxY = Math.round(safeViewH * clampedOverdraw);
+  const maxDim = Math.max(safeViewW, safeViewH, maxTextureSize);
+  const actualMarginPxX = Math.max(
+    0,
+    Math.min(rawMarginPxX, Math.floor((maxDim - safeViewW) / 2)),
+  );
+  const actualMarginPxY = Math.max(
+    0,
+    Math.min(rawMarginPxY, Math.floor((maxDim - safeViewH) / 2)),
+  );
+  const fboW = safeViewW + actualMarginPxX * 2;
+  const fboH = safeViewH + actualMarginPxY * 2;
+  const marginX = actualMarginPxX / safeViewW;
+  const marginY = actualMarginPxY / safeViewH;
+
+  return {
+    fboW,
+    fboH,
+    viewport: {
+      left: -safeSceneW * marginX,
+      top: -safeSceneH * marginY,
+      width: safeSceneW * (1 + 2 * marginX),
+      height: safeSceneH * (1 + 2 * marginY),
+      viewWidth: safeViewW,
+      viewHeight: safeViewH,
+      marginX,
+      marginY,
+      contentUv: {
+        left: actualMarginPxX / fboW,
+        top: actualMarginPxY / fboH,
+        right: (actualMarginPxX + safeViewW) / fboW,
+        bottom: (actualMarginPxY + safeViewH) / fboH,
+      },
+    },
+  };
+}
+
+function transformRectByMatrix(rect: Rect, m: Matrix3x3): Rect {
+  const corners: readonly [number, number][] = [
+    [rect.left, rect.top],
+    [rect.right, rect.top],
+    [rect.right, rect.bottom],
+    [rect.left, rect.bottom],
+  ];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of corners) {
+    const w = m[6] * x + m[7] * y + m[8];
+    const invW = Math.abs(w) > 1e-8 ? 1 / w : 1;
+    const tx = (m[0] * x + m[1] * y + m[2]) * invW;
+    const ty = (m[3] * x + m[4] * y + m[5]) * invW;
+    if (tx < minX) minX = tx;
+    if (ty < minY) minY = ty;
+    if (tx > maxX) maxX = tx;
+    if (ty > maxY) maxY = ty;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    return { left: 0, top: 0, right: 0, bottom: 0 };
+  }
+  return { left: minX, top: minY, right: maxX, bottom: maxY };
+}
+
+function computeBoundsOverhangFraction(
+  worldBounds: Rect,
+  sceneW: number,
+  sceneH: number,
+): number {
+  const safeW = Math.max(1, sceneW);
+  const safeH = Math.max(1, sceneH);
+  // Matches SceneRenderingKt.java:369-372 (expand by 2px before computing overhang)
+  const left = worldBounds.left - 2;
+  const top = worldBounds.top - 2;
+  const right = worldBounds.right + 2;
+  const bottom = worldBounds.bottom + 2;
+  const overhangX = Math.max(-Math.min(0, left), Math.max(0, right - safeW)) / safeW;
+  const overhangY = Math.max(-Math.min(0, top), Math.max(0, bottom - safeH)) / safeH;
+  return Math.max(0, overhangX, overhangY);
+}
+
+function computeDrawingBounds(layer: AmLayer): Rect {
+  if (!layer.drawingStrokes || layer.drawingStrokes.length === 0) {
+    return { left: -100, top: -100, right: 100, bottom: 100 };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const stroke of layer.drawingStrokes) {
+    const halfWidth = Math.max(1, Number.isFinite(stroke.size) ? stroke.size * 0.5 : 4);
+    for (const pt of stroke.points) {
+      const r =
+        stroke.brushType === 'brush' && pt.pressure !== undefined && Number.isFinite(pt.pressure)
+          ? Math.max(0.5, pt.pressure * halfWidth)
+          : halfWidth;
+      if (pt.x - r < minX) minX = pt.x - r;
+      if (pt.y - r < minY) minY = pt.y - r;
+      if (pt.x + r > maxX) maxX = pt.x + r;
+      if (pt.y + r > maxY) maxY = pt.y + r;
+    }
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    return { left: -100, top: -100, right: 100, bottom: 100 };
+  }
+  return { left: minX, top: minY, right: maxX, bottom: maxY };
 }
 
 function computeLayerBoundsFromShapeProps(layer: AmLayer, t: number): Rect {
@@ -825,9 +993,17 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       this.resize(renderW, renderH);
     }
 
-    const compFbo = this.renderSceneToFbo(project, timeMs, renderW, renderH, stats, missingSet, 0);
+    const sceneResult = this.renderSceneToFbo(
+      project,
+      timeMs,
+      renderW,
+      renderH,
+      stats,
+      missingSet,
+      0,
+    );
 
-    // Present composition FBO to default canvas framebuffer
+    // Present composition FBO to default canvas framebuffer (cropping overdraw margins if active)
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -843,10 +1019,10 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     }
 
     applyNativeGlBlend(gl, 'normal');
-    this.quad.drawFullscreenTexture(compFbo.texture, 1.0, false);
+    this.quad.drawFullscreenTexture(sceneResult.fbo.texture, 1.0, false, sceneResult.contentUv);
     stats.drawCalls += 1;
 
-    this.fboPool.release(compFbo);
+    this.fboPool.release(sceneResult.fbo);
 
     stats.missingEffects = Array.from(missingSet);
     const endPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1004,6 +1180,126 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     };
   }
 
+  private resolveLayerLocalBounds(
+    layer: AmLayer,
+    t: number,
+    durationSec: number,
+  ): Rect {
+    if (layer.tag === 'embedScene' && layer.nestedScene) {
+      const hw = Math.max(1, layer.nestedScene.scene.width) * 0.5;
+      const hh = Math.max(1, layer.nestedScene.scene.height) * 0.5;
+      return { left: -hw, top: -hh, right: hw, bottom: hh };
+    }
+    if (layer.tag === 'drawing') {
+      return computeDrawingBounds(layer);
+    }
+    if (layer.tag === 'text' && layer.text) {
+      const wrapW = Math.max(24, layer.text.wrapWidth || 512);
+      const fontPx = Math.max(12, (layer.text.fontSize || 18) * 3.0);
+      const lines = Math.max(1, (layer.text.content || '').split(/\r?\n/).length);
+      const h = Math.max(fontPx * 1.2, lines * fontPx * 1.2);
+      return { left: -wrapW * 0.5, top: -h * 0.5, right: wrapW * 0.5, bottom: h * 0.5 };
+    }
+    if (isSimpleRectShape(layer) && !layer.path) {
+      return computeLayerBoundsFromShapeProps(layer, t);
+    }
+    const contours = this.resolveShapeContours(layer, t, durationSec);
+    if (contours && contours.length > 0) {
+      return computeContoursBounds(contours);
+    }
+    return computeLayerBoundsFromShapeProps(layer, t);
+  }
+
+  private computeSceneOverdrawFactor(
+    sortedGroups: RenderableGroup[],
+    project: AmProject,
+    timeMs: number,
+  ): number {
+    const sceneW = Math.max(1, project.scene.width);
+    const sceneH = Math.max(1, project.scene.height);
+
+    // Track whether any later layer copies composition background and runs further shaders
+    // (e.g. a lower media layer with Tiles + an upper Copy Background + Wave Warp adjustment layer).
+    const laterHasCopyBgWithShader: boolean[] = new Array(sortedGroups.length).fill(false);
+    let seenCopyBgShader = false;
+    for (let i = sortedGroups.length - 1; i >= 0; i--) {
+      laterHasCopyBgWithShader[i] = seenCopyBgShader;
+      const grpLayer = sortedGroups[i]!.layer;
+      let sawCompReader = false;
+      for (const fx of grpLayer.effects) {
+        if (fx.hidden || isRepeatEffectId(fx.id) || NATIVE_HANDLED_EFFECT_IDS.has(fx.id)) continue;
+        const entry = this.catalog.getEffect(fx.id);
+        if (!entry?.hasShader) continue;
+        if (entry.params.some((p) => p.kind === 'texture' && p.srcType === 'comp')) {
+          sawCompReader = true;
+        } else if (sawCompReader) {
+          seenCopyBgShader = true;
+          break;
+        }
+      }
+    }
+
+    let maxRequiredOverdraw = 0;
+
+    for (let i = 0; i < sortedGroups.length; i++) {
+      const layer = sortedGroups[i]!.layer;
+      let layerMaxOverdraw = 0;
+      let sawOverdrawEffect = false;
+      let hasShaderAfterOverdraw = false;
+
+      for (const fx of layer.effects) {
+        if (fx.hidden || isRepeatEffectId(fx.id) || NATIVE_HANDLED_EFFECT_IDS.has(fx.id)) continue;
+        const entry = this.catalog.getEffect(fx.id);
+        if (!entry?.hasShader) continue;
+        const cfg = getEffectOverdrawConfig(entry);
+        if (sawOverdrawEffect) {
+          hasShaderAfterOverdraw = true;
+        }
+        if (cfg.enabled) {
+          sawOverdrawEffect = true;
+          if (cfg.maxOverdraw > layerMaxOverdraw) {
+            layerMaxOverdraw = cfg.maxOverdraw;
+          }
+        }
+      }
+
+      if (!sawOverdrawEffect || layerMaxOverdraw <= 0) continue;
+
+      // Edge decorations or shader blend modes also run after the layer's effect stack
+      if (
+        !hasShaderAfterOverdraw &&
+        (layer.edgeDecorations.some((d) => d.enabled) ||
+          Boolean(layer.blending && this.catalog.getBlendEffectId(layer.blending)) ||
+          laterHasCopyBgWithShader[i])
+      ) {
+        hasShaderAfterOverdraw = true;
+      }
+
+      const { t, durationSec } = this.resolveLayerTime(layer, project.scene, timeMs);
+      const scriptAgg = this.evaluateTransformWithScripts(layer, project, timeMs, t, false);
+      const parented = applyLayerParenting(layer, project, timeMs, (l, tMs) => {
+        if (l.id === layer.id && tMs === timeMs) return scriptAgg.transform;
+        return this.evaluateTransformWithScripts(l, project, tMs).transform;
+      });
+      const baked = bakeCamera(parented, layer, project, timeMs);
+      if (baked.hidden) continue;
+
+      const localBounds = this.resolveLayerLocalBounds(layer, t, durationSec);
+      const worldBounds = transformRectByMatrix(localBounds, transformToMatrix(baked.transform));
+      const geomOverhang = computeBoundsOverhangFraction(worldBounds, sceneW, sceneH);
+      // When downstream shader passes follow an overdraw effect (e.g. Copy Background -> Tiles -> Wave Warp
+      // or Tiles -> RGB Split), reserve enough overdraw margin so downstream UV offsets sample real tiled pixels.
+      const downstreamFloor = hasShaderAfterOverdraw ? Math.min(layerMaxOverdraw, 0.35) : 0;
+      const layerOverdraw = Math.min(layerMaxOverdraw, Math.max(geomOverhang, downstreamFloor));
+
+      if (layerOverdraw > maxRequiredOverdraw) {
+        maxRequiredOverdraw = layerOverdraw;
+      }
+    }
+
+    return maxRequiredOverdraw;
+  }
+
   private renderSceneToFbo(
     project: AmProject,
     timeMs: number,
@@ -1012,21 +1308,10 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     stats: RenderStats,
     missingSet: Set<string>,
     depth: number,
-  ): IFboTarget {
+  ): RenderSceneResult {
     const gl = this.gl;
-    const compFbo = this.fboPool.acquire(compW, compH);
 
-    // 1. Scene background + optional active camera fog atop blend
-    let bg = project.scene.bgcolorRgba ?? parseAmColor(project.scene.bgcolor);
-    const activeCam = getActiveCameraAtTime(project, timeMs);
-    if (activeCam?.camera?.fogEnabled) {
-      const camT = layerFractionalTime(activeCam, timeMs);
-      const fogColor = evaluateKeyable(activeCam.camera.fogColor, camT);
-      bg = colorAtop(fogColor, bg);
-    }
-    clearFbo(gl, compFbo, bg.r * bg.a, bg.g * bg.a, bg.b * bg.a, bg.a);
-
-    // 2. Group consecutive clipping-mask children onto their preceding parent
+    // 1. Group consecutive clipping-mask children onto their preceding parent
     const groups: RenderableGroup[] = [];
     for (const layer of project.layers) {
       if (!isRenderableLayerTag(layer.tag)) continue;
@@ -1048,24 +1333,47 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       });
     }
 
-    // 3. Stable Z-sort ascending by -z (farthest first), pinning trailing mask/exclude last
+    // 2. Stable Z-sort ascending by -z (farthest first), pinning trailing mask/exclude last
     const sorted = sortLayersByZ(groups);
     stats.activeLayers += sorted.length;
 
-    // 4. Render each layer group onto compFbo
+    // 3. Allocate composition FBO with Alight Motion overdraw margins when needed
+    const overdrawFactor = this.computeSceneOverdrawFactor(sorted, project, timeMs);
+    const { fboW, fboH, viewport: overdrawViewport } = createOverdrawViewport(
+      project.scene.width,
+      project.scene.height,
+      compW,
+      compH,
+      overdrawFactor,
+      this.maxTextureSize,
+    );
+    const compFbo = this.fboPool.acquire(fboW, fboH);
+
+    // 4. Scene background + optional active camera fog atop blend
+    let bg = project.scene.bgcolorRgba ?? parseAmColor(project.scene.bgcolor);
+    const activeCam = getActiveCameraAtTime(project, timeMs);
+    if (activeCam?.camera?.fogEnabled) {
+      const camT = layerFractionalTime(activeCam, timeMs);
+      const fogColor = evaluateKeyable(activeCam.camera.fogColor, camT);
+      bg = colorAtop(fogColor, bg);
+    }
+    clearFbo(gl, compFbo, bg.r * bg.a, bg.g * bg.a, bg.b * bg.a, bg.a);
+
+    // 5. Render each layer group onto compFbo
     for (const group of sorted) {
       this.renderLayerGroup(
         group,
         project,
         timeMs,
         compFbo,
+        overdrawViewport,
         stats,
         missingSet,
         depth,
       );
     }
 
-    return compFbo;
+    return { fbo: compFbo, contentUv: overdrawViewport.contentUv };
   }
 
   private renderLayerGroup(
@@ -1073,6 +1381,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     project: AmProject,
     timeMs: number,
     compFbo: IFboTarget,
+    overdrawViewport: OverdrawViewport,
     stats: RenderStats,
     missingSet: Set<string>,
     depth: number,
@@ -1206,6 +1515,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           copy.fillColor ?? baseFillColor,
           copyTimeMs,
           compFbo,
+          overdrawViewport,
           Math.max(0, Math.min(1, copy.transform.opacity)),
           stats,
           missingSet,
@@ -1222,6 +1532,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     // Draw all repeat copies into layerFbo at full opacity if shaders/shader-blend present
     const factorOutOpacity = hasShaders || isShaderBlend;
     applyNativeGlBlend(gl, 'normal');
+    let renderedBounds: Rect | null = null;
     for (const copy of repeatCopies) {
       const copyTimeMs = timeMs + copy.timeOffsetMs;
       const copyOpacity = factorOutOpacity
@@ -1230,19 +1541,25 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           : 1.0
         : Math.max(0, Math.min(1, copy.transform.opacity));
 
-      this.renderLayerLeaf(
+      const copyBounds = this.renderLayerLeaf(
         layer,
         project,
         copy.transform,
         copy.fillColor ?? baseFillColor,
         copyTimeMs,
         layerFbo,
+        overdrawViewport,
         copyOpacity,
         stats,
         missingSet,
         depth,
       );
+      if (!renderedBounds && copyBounds) {
+        renderedBounds = copyBounds;
+      }
     }
+
+    const layerBounds = renderedBounds ?? this.resolveLayerLocalBounds(layer, t, durationSec);
 
     // Run shader effect stack sequentially
     const transMatrix = transformToMatrix(baked.transform);
@@ -1254,6 +1571,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         backingStore: compFbo,
         scene: project.scene,
         layer,
+        layerBounds,
+        overdraw: overdrawViewport,
         transform: baked.transform,
         transMatrix,
         timeMs,
@@ -1286,6 +1605,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         t,
         centeredShapeBorder,
         layerFbo,
+        overdrawViewport,
         stats,
       );
     }
@@ -1315,6 +1635,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         childFill,
         timeMs,
         layerFbo,
+        overdrawViewport,
         Math.max(0, Math.min(1, childBaked.transform.opacity)),
         stats,
         missingSet,
@@ -1333,6 +1654,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         backingStore: compFbo,
         scene: project.scene,
         layer,
+        layerBounds,
+        overdraw: overdrawViewport,
         transform: baked.transform,
         transMatrix,
         timeMs,
@@ -1407,7 +1730,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     transform: AmEvaluatedTransform,
     t: number,
     border: EvaluatedEdgeDecoration,
-    targetFbo: IFboTarget,
+    _targetFbo: IFboTarget,
+    overdrawViewport: OverdrawViewport,
     stats: RenderStats,
   ): void {
     const durationSec = Math.max(0.001, (layer.endTime - layer.startTime) / 1000);
@@ -1416,7 +1740,10 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
     const logicalW = Math.max(1, Math.round(project.scene.width));
     const logicalH = Math.max(1, Math.round(project.scene.height));
-    const renderScale = Math.max(targetFbo.width / logicalW, targetFbo.height / logicalH);
+    const renderScale = Math.max(
+      overdrawViewport.viewWidth / logicalW,
+      overdrawViewport.viewHeight / logicalH,
+    );
     const layerScale = Math.max(Math.abs(transform.scale.x), Math.abs(transform.scale.y));
     const resScale = Math.min(4, Math.max(1, layerScale * renderScale));
 
@@ -1444,13 +1771,14 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       tex.texture,
       tex.bounds,
       mat,
-      logicalW,
-      logicalH,
+      overdrawViewport.width,
+      overdrawViewport.height,
       1.0,
       'stretch',
       tex.pixelWidth / Math.max(1, tex.pixelHeight),
       undefined,
       false,
+      { x: overdrawViewport.left, y: overdrawViewport.top },
     );
     stats.drawCalls += 1;
   }
@@ -1462,27 +1790,34 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     fillColor: SolidColor,
     timeMs: number,
     targetFbo: IFboTarget,
+    overdrawViewport: OverdrawViewport,
     opacity: number,
     stats: RenderStats,
     missingSet: Set<string>,
     depth: number,
-  ): void {
-    if (opacity <= 0) return;
+  ): Rect | null {
+    if (opacity <= 0) return null;
     const gl = this.gl;
     const t = layerFractionalTime(layer, timeMs);
     const durationSec = Math.max(0.001, (layer.endTime - layer.startTime) / 1000);
     const matrix: Matrix3x3 = transformToMatrix(transform);
     const logicalW = Math.max(1, Math.round(project.scene.width));
     const logicalH = Math.max(1, Math.round(project.scene.height));
-    const renderScale = Math.max(targetFbo.width / logicalW, targetFbo.height / logicalH);
+    const vpW = overdrawViewport.width;
+    const vpH = overdrawViewport.height;
+    const vpOrigin: Vec2 = { x: overdrawViewport.left, y: overdrawViewport.top };
+    const renderScale = Math.max(
+      overdrawViewport.viewWidth / logicalW,
+      overdrawViewport.viewHeight / logicalH,
+    );
     const layerScale = Math.max(Math.abs(transform.scale.x), Math.abs(transform.scale.y));
 
     // 1. Nested <embedScene> precompose
     if (layer.tag === 'embedScene' && layer.nestedScene) {
-      if (depth >= MAX_NESTED_DEPTH) return;
+      if (depth >= MAX_NESTED_DEPTH) return null;
       const hostFphs = this.getProjectFphs(project.scene);
       const retimed = retimeNestedScene(layer, timeMs, hostFphs);
-      if (!retimed.visible) return;
+      if (!retimed.visible) return null;
 
       const nestedLogicalW = Math.max(1, Math.round(layer.nestedScene.scene.width));
       const nestedLogicalH = Math.max(1, Math.round(layer.nestedScene.scene.height));
@@ -1497,7 +1832,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         1,
         Math.min(this.maxTextureSize, Math.round(nestedLogicalH * nestedPixelScale)),
       );
-      const nestedFbo = this.renderSceneToFbo(
+      const nestedResult = this.renderSceneToFbo(
         layer.nestedScene,
         retimed.timeMs,
         nestedW,
@@ -1518,20 +1853,22 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       const tint = layer.fillType === 'color' ? fillColor : undefined;
       // FBO textures have scene-top at v=1 -> flipY=true maps v=1 to bounds.top
       this.quad.drawTexture(
-        nestedFbo.texture,
+        nestedResult.fbo.texture,
         bounds,
         matrix,
-        logicalW,
-        logicalH,
+        vpW,
+        vpH,
         opacity,
         'stretch',
         nestedW / nestedH,
         tint,
         true,
+        vpOrigin,
+        nestedResult.contentUv,
       );
       stats.drawCalls += 1;
-      this.fboPool.release(nestedFbo);
-      return;
+      this.fboPool.release(nestedResult.fbo);
+      return bounds;
     }
 
     // 2. <text>
@@ -1587,22 +1924,23 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         },
         gl,
       );
-      if (!tex) return;
+      if (!tex) return null;
 
       this.quad.drawTexture(
         tex.texture,
         tex.bounds,
         matrix,
-        logicalW,
-        logicalH,
+        vpW,
+        vpH,
         opacity,
         'stretch',
         tex.pixelWidth / Math.max(1, tex.pixelHeight),
         undefined,
         false,
+        vpOrigin,
       );
       stats.drawCalls += 1;
-      return;
+      return tex.bounds;
     }
 
     // 3. <drawing>
@@ -1653,22 +1991,23 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         taper,
         drawingScale,
       );
-      if (!tex) return;
+      if (!tex) return null;
 
       this.quad.drawTexture(
         tex.texture,
         tex.bounds,
         matrix,
-        logicalW,
-        logicalH,
+        vpW,
+        vpH,
         opacity,
         'stretch',
         tex.pixelWidth / Math.max(1, tex.pixelHeight),
         undefined,
         false,
+        vpOrigin,
       );
       stats.drawCalls += 1;
-      return;
+      return tex.bounds;
     }
 
     // 4. <shape> / <image> / <video>
@@ -1682,7 +2021,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       const inTime = layer.inTime ?? 0;
       const videoTimeMs = Math.max(0, (timeMs - layer.startTime) * speed + inTime);
       const mediaTex = this.mediaManager.getTextureForUri(gl, mediaUri, videoTimeMs);
-      if (!mediaTex) return;
+      if (!mediaTex) return null;
 
       const cropMode = layer.mediaFillMode ?? 'fill';
       const texAspect = mediaTex.width / Math.max(1, mediaTex.height);
@@ -1693,16 +2032,17 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           mediaTex.texture,
           bounds,
           matrix,
-          logicalW,
-          logicalH,
+          vpW,
+          vpH,
           opacity,
           cropMode,
           texAspect,
           undefined,
           false,
+          vpOrigin,
         );
         stats.drawCalls += 1;
-        return;
+        return bounds;
       }
 
       // Non-rectangular shape with MEDIA fill: mask via offscreen FBO + DST_ALPHA
@@ -1732,26 +2072,28 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
             maskTex.texture,
             maskTex.bounds,
             matrix,
-            logicalW,
-            logicalH,
+            vpW,
+            vpH,
             1.0,
             'stretch',
             maskTex.pixelWidth / Math.max(1, maskTex.pixelHeight),
             undefined,
             false,
+            vpOrigin,
           );
           gl.blendFunc(gl.DST_ALPHA, gl.ZERO);
           this.quad.drawTexture(
             mediaTex.texture,
             bounds,
             matrix,
-            logicalW,
-            logicalH,
+            vpW,
+            vpH,
             1.0,
             cropMode,
             texAspect,
             undefined,
             false,
+            vpOrigin,
           );
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
@@ -1760,7 +2102,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
           this.quad.drawFullscreenTexture(clipFbo.texture, opacity, false);
           stats.drawCalls += 3;
           this.fboPool.release(clipFbo);
-          return;
+          return bounds;
         }
       }
 
@@ -1768,21 +2110,23 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         mediaTex.texture,
         bounds,
         matrix,
-        logicalW,
-        logicalH,
+        vpW,
+        vpH,
         opacity,
         cropMode,
         texAspect,
         undefined,
         false,
+        vpOrigin,
       );
       stats.drawCalls += 1;
-      return;
+      return bounds;
     }
 
     // Vector / solid / gradient / stroke <shape>
     const contours = this.resolveShapeContours(layer, t, durationSec);
-    if (!contours || contours.length === 0) return;
+    if (!contours || contours.length === 0) return null;
+    const contourBounds = computeContoursBounds(contours);
 
     const progressFx = findActiveEffect(layer, 'com.alightcreative.effects.drawing.progress');
     const progressStart = progressFx?.properties.start
@@ -1818,12 +2162,13 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         layer.fillGradient,
         bounds,
         matrix,
-        logicalW,
-        logicalH,
+        vpW,
+        vpH,
         opacity,
+        vpOrigin,
       );
       stats.drawCalls += 1;
-      return;
+      return bounds;
     }
 
     const resScale = Math.min(4, Math.max(1, layerScale * renderScale));
@@ -1865,21 +2210,23 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       },
       gl,
     );
-    if (!tex) return;
+    if (!tex) return null;
 
     this.quad.drawTexture(
       tex.texture,
       tex.bounds,
       matrix,
-      logicalW,
-      logicalH,
+      vpW,
+      vpH,
       opacity,
       'stretch',
       tex.pixelWidth / Math.max(1, tex.pixelHeight),
       undefined,
       false,
+      vpOrigin,
     );
     stats.drawCalls += 1;
+    return contourBounds;
   }
 
   private extractTextTransform(layer: AmLayer, t: number): TextTransformParams | null {

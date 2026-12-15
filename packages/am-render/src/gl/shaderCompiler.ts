@@ -189,9 +189,6 @@ vec4 texture2D(sampler2D s, vec2 uv, float bias) {
 
 vec4 texture2DCv(sampler2D tex, vec2 pos) {
   vec2 uv = (vec4(pos.xy, 0.0, 1.0) * acVtoRSpace).xy;
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    return vec4(0.0);
-  }
   return texture(tex, uv);
 }
 
