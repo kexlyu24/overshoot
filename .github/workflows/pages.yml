@@ -29,6 +29,7 @@ jobs:
       - run: npm run build --workspace=@web-motion/web -- --base="$PAGES_BASE/"
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}
+          VITE_LINK_PROXY_URL: ${{ vars.VITE_LINK_PROXY_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist
