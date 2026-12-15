@@ -191,7 +191,10 @@ export async function buildRamPreview<T extends RamPreviewImage>(
 ): Promise<{ status: RamPreviewBuildStatus; totalFrames: number }> {
   const { renderer, canvas, cache, fphs, signal, onProgress } = options;
   const capture =
-    options.capture ?? ((source: HTMLCanvasElement) => createImageBitmap(source) as unknown as Promise<T>);
+    options.capture ??
+    // Premultiplied like the WebGL canvas, so presentImage() can blend it without fringes.
+    ((source: HTMLCanvasElement) =>
+      createImageBitmap(source, { premultiplyAlpha: 'premultiply' }) as unknown as Promise<T>);
   const totalFrames = ramPreviewFrameCount(options.totalTimeMs, fphs);
   const width = Math.max(1, Math.round(options.sceneWidth * options.scale));
   const height = Math.max(1, Math.round(options.sceneHeight * options.scale));

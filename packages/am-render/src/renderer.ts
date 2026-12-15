@@ -566,12 +566,9 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.presentTexture);
-    // Flip so the image matches FBO orientation; the canvas snapshot is premultiplied like the canvas.
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    // WebGL ignores UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA for ImageBitmap sources, so the texture
+    // keeps the bitmap's top-down rows (flipped below when drawing) and its own alpha mode.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -580,7 +577,8 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     applyNativeGlBlend(gl, 'normal');
-    this.quad.drawFullscreenTexture(this.presentTexture!, 1.0, false);
+    // Bitmap rows are top-down while FBO textures (drawn with flipY=false) are bottom-up.
+    this.quad.drawFullscreenTexture(this.presentTexture!, 1.0, true);
   }
 
   setCatalog(catalog: EffectCatalog): void {
