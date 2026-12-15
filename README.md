@@ -1,12 +1,35 @@
 # Overshoot
 
-Overshoot is a browser-based motion graphics editor for Alight Motion XML projects. Build a composition from text, shapes, and media, adjust its timing on a keyframe timeline, and preview the result on a WebGL 2 canvas.
+Overshoot is a browser-based motion graphics and compositing editor for Alight Motion projects (`.xml`, `.amproj`, `.absproj`, `.zip`, and Alight Motion share links / QR codes). It runs an Alight Motion–compatible WebGL 2 compositor, 315-effect shader/JS runtime, keyframe & curve evaluator, and frame-accurate WebCodecs MP4 exporter directly in the browser inside an Adobe After Effects–inspired desktop workspace.
 
 ![Overshoot editing an arc study. Five position keyframes on the timeline trace the path of the selected orange disc.](docs/editor-preview.png)
 
-## Run locally
+## Key Features
 
-Use Node.js 22.12 or later, npm, and a browser with WebGL 2 support. From a terminal, clone the repository and start the editor.
+- **Alight Motion–Compatible Engine (`@web-motion/am-core` & `@web-motion/am-render`)**
+  - Lossless `.xml` parser and serializer preserving z-order, nested `<embedScene>` pre-comps, parenting, 2.5D camera projection, clipping masks, native & shader blend modes (5 native + 24 shader blend modes), edge decorations (border/shadow/glow), beat bookmarks, and repeat effects.
+  - **315 bundled effects** transpiled from GLSL ES 1.00 to WebGL 2 ES 3.00 (`#version 300 es`) plus sandboxed JS effect scripts and **20 procedural live shapes**.
+  - **Overdraw FBO Pipeline** matching Alight Motion's `overdraw="true"` / `max-overdraw` architecture (`acTransform`, `acVtoRSpace`, symmetric integer margins, exact `contentUv` crop) so stacks like `Copy Background` → `Tiles` → `Wave Warp` or `RGB Split` render seamlessly without edge leaks or cyan/yellow border clipping.
+  - Exact keyframe evaluator supporting sorted keyframes, out-of-range clamping, cubic-bezier overshoot curves, elastic/bounce easings, `hz`/`rpm` accumulation, and Posterize Time (`timequant`).
+  - Web Audio engine with synchronized scrubbing/playback, nested `<embedScene>` audio flattening, waveform peak extraction, and offline mixdown.
+- **After Effects–Inspired Desktop Workspace & Home Screen (`@web-motion/web`)**
+  - Dedicated **Home Screen** with IndexedDB Recent Projects, quick composition presets (9:16, 16:9, 1:1), Open File, Open Link / QR, Local Sample, and Custom Font management.
+  - Multi-panel docked layout (`Project` / `Effect Controls`, `Composition` viewport with interactive move/scale/rotate gizmo & breadcrumb pre-comp drill-down, `Info` / `Preview` / `Properties` / `Effects & Presets`, and full-width `Timeline` with keyframe lanes & Curve Editor).
+  - **Workspace Presets** (`Standard`, `Effects`, `Compact`) and **draggable resizable panel splitters** (with double-click reset and `localStorage` persistence).
+- **Open from Share Link, QR Code & Package Auto-Relink**
+  - Open Alight Motion share links (`alightcreative.com/am/share/u/<uid>/p/<pid>`, `alight.link/...`) and direct HTTPS `.xml` / `.amproj` / `.absproj` / `.zip` URLs, or scan/paste QR code images directly via `jsqr`.
+  - Automatically unpacks `.amproj` / `.zip` archives with `fflate`, lets you pick a scene in multi-scene packages, and **auto-relinks bundled images, videos, and audio**.
+  - Includes a zero-config local proxy in Vite dev (`/__local/link-preview`, `/__local/link-download`) and a ready-to-deploy **Cloudflare Worker proxy** (`workers/link-proxy`) for static hosting (GitHub Pages).
+- **Strict Project Isolation + Workspace Project Import**
+  - Opening a new project cleanly clears GPU textures, video elements, object URLs, and Web Audio buffers so unrelated projects never leak assets into each other.
+  - Use **File → Import Project File into Workspace…**, **Import Project from Link / QR…**, or **Library → + Import** to merge another project into the active workspace as a collision-free `<embedScene>` pre-comp and reuse its shared footage in the Project bin via the inline `+` button.
+- **Browser-Native Export (No Server Upload)**
+  - Frame-accurate offline **MP4 (H.264 + AAC)** via WebCodecs + `mp4-muxer` up to **4K (2160p)**, configurable FPS, VBR/CBR bitrate up to 150 Mbps, Hardware/Software encoder preference, optional TikTok quality compression bypass, and automatic aspect-ratio preservation (protects 1:1 / 16:9 / 9:16 compositions against stale XML `exportWidth`/`exportHeight`).
+  - Real-time **WebM** recording, native-resolution **PNG Snapshot**, and serialized **Project XML** export.
+
+## Quick Start (Local Development)
+
+Requires **Node.js 22.12+**, `npm`, and a WebGL 2–capable browser (Chrome/Edge recommended for full WebCodecs H.264 + AAC MP4 export).
 
 ```sh
 git clone https://github.com/kexlyu24/overshoot.git
@@ -16,46 +39,54 @@ npm run build
 npm run dev
 ```
 
-Open the local URL printed by Vite. The initial build compiles the project model and renderer that the web app imports. On subsequent launches, run `npm run dev` from the repository root.
+Open the local URL printed by Vite (default `http://localhost:5173`).
 
-## Animate a text layer
+- The initial `npm run build` compiles `@web-motion/am-core` and `@web-motion/am-render` into `dist/` before the web app loads them.
+- Local development automatically includes the link preview/download proxy inside `apps/web/vite.config.ts` — no Cloudflare Worker setup is needed locally.
 
-Create a one-second fade to see how the timeline and inspector work together.
+## Documentation Index
 
-1. Click **+ New**. The editor creates a five-second portrait composition with a text layer selected and the playhead at the start.
-2. Open **Keyframes** in the timeline, choose **Opacity** from the **Property** menu, and click **Add key**. This records the text at full opacity.
-3. Click the one-second mark on the timeline ruler and click **Add key** again. Open the **Inspector** tab and set **Opacity** to **0%**.
-4. Drag the playhead back through the first second to preview the fade. To change its pace, select the second keyframe and open **Curve…**.
-
-## Work with existing projects
-
-Choose **Open XML** to import an Alight Motion composition. If an image, video, or audio layer references a file from another device, click the media indicator in the toolbar and relink the original file. The editor includes its effect and shape catalog. Select a layer and open **Inspector → + Add Effect** to browse effects.
-
-Open **Library** to revisit saved projects and manage custom fonts. The library uses IndexedDB and belongs to the current browser profile and site. To move a composition to another device, export its XML and keep the source media alongside it.
-
-## Export
-
-Open **Export** and choose the output that fits your workflow.
-
-| Output | Contents | Browser support |
+| Document | Audience | Description |
 | --- | --- | --- |
-| Project XML | An editable composition with its layers and keyframes | Standard file download |
-| PNG | A still of the frame at the playhead | Canvas image export |
-| MP4 | A frame-by-frame H.264 render with configurable resolution, frame rate, and bitrate | WebCodecs with an H.264 encoder. Audio export also requires AAC encoding support. |
-| WebM | A real-time recording of the canvas during playback | Canvas capture and a WebM-capable MediaRecorder |
+| [User Guide (`docs/USER_GUIDE.md`)](docs/USER_GUIDE.md) | Editors & Creators | Panduan lengkap penggunaan Overshoot (Home Screen, Workspace, Open File vs Import Project, Link/QR, Keyframe & Curve, Effects, Media Relink, Export, & Keyboard Shortcuts) |
+| [System Architecture (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md) | Developers | Arsitektur monorepo, alur data end-to-end, struktur modul per workspace, isolasi proyek, dan integrasi proxy |
+| [Render Engine Reference (`docs/RENDER_ENGINE.md`)](docs/RENDER_ENGINE.md) | Graphics Engineers | Spesifikasi teknis ruang koordinat WebGL 2, Overdraw FBO pipeline, `layerBounds`, transpiler GLSL ES 1.00 → ES 3.00, JS sandbox, blending, dan audio |
+| [Deployment & Proxy Guide (`docs/DEPLOYMENT.md`)](docs/DEPLOYMENT.md) | Operators & Self-Hosters | Panduan deploy GitHub Pages, Cloudflare Worker Link Proxy (`workers/link-proxy`), `VITE_LINK_PROXY_URL`, hardening `ALLOWED_ORIGINS`, dan troubleshooting |
+| [Project Roadmap (`docs/PLAN.md`)](docs/PLAN.md) | Maintainers | Status implementasi Fase 0–8 (selesai) dan rencana pengembangan selanjutnya |
+| [Link Proxy README (`workers/link-proxy/README.md`)](workers/link-proxy/README.md) | Operators | Referensi endpoint, keamanan SSRF/redirect/limit, dan CLI Wrangler untuk Cloudflare Worker |
+| [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md) | Contributors | Alur branch, perintah build/test, struktur test suite (163 tests), dan aturan kontribusi |
+| [Product & Design Specs (`apps/web/PRODUCT.md` · `apps/web/DESIGN.md`)](apps/web/PRODUCT.md) | UI/UX Designers | Spesifikasi produk, tipografi, token desain After Effects, dan standar antarmuka |
+| [Reverse Engineering Notes (`re/notes/00-ledger.md`)](re/notes/00-ledger.md) | Engine Researchers | Catatan bukti reverse engineering runtime Alight Motion Android (Q1–Q11) |
 
-## Development
+## Export Matrix
 
-Overshoot uses npm workspaces. Run `npm test` for the Vitest suite, `npm run typecheck` for TypeScript checks, and `npm run build` for a production build. Vite writes the built web app to `apps/web/dist`.
+| Output | Contents | Browser Support |
+| --- | --- | --- |
+| **MP4 (WebCodecs)** | Frame-accurate offline H.264 render with selectable resolution (`Original`, `4K`, `2K`, `1080p`, `720p`, `540p`), FPS, VBR/CBR bitrate, AAC audio mix, and optional TikTok quality bypass | Chromium/WebCodecs with H.264 encoder (and AAC encoder for audio) |
+| **PNG Snapshot** | Still frame at the playhead rendered at native composition aspect ratio & resolution | Any WebGL 2 browser |
+| **WebM** | Real-time canvas recording during playback | `canvas.captureStream()` + WebM `MediaRecorder` |
+| **Project XML** | Editable Alight Motion–compatible `.xml` preserving scene metadata, layers, effects, keyframes, and bookmarks | Standard file download |
 
-| Workspace | Responsibility |
+## Workspace Layout
+
+| Workspace / Directory | Responsibility |
 | --- | --- |
-| [`apps/web`](apps/web) | React editor, timeline, layer inspector, project library, and export controls |
-| [`packages/am-core`](packages/am-core) | XML parsing and serialization, scene editing, keyframe interpolation, and easing |
-| [`packages/am-render`](packages/am-render) | WebGL 2 rendering, layer compositing, and effect execution |
+| [`packages/am-core`](packages/am-core) | Alight Motion XML parser/serializer, typed scene model, keyframe/easing evaluator, parenting, 2.5D camera baking, repeat expansion, undo/redo history, and immutable editor mutations |
+| [`packages/am-render`](packages/am-render) | WebGL 2 compositor, FBO pool, Overdraw FBO pipeline, GLSL ES 1.00 → ES 3.00 transpiler, JS effect & live-shape sandbox, vector/text/media rasterizers, and Web Audio engine |
+| [`apps/web`](apps/web) | React 19 + Vite editor UI, Home Screen, After Effects multi-panel workspace, Share Link / QR / `.amproj` importer, IndexedDB library & font manager, and WebCodecs MP4 exporter |
+| [`workers/link-proxy`](workers/link-proxy) | Cloudflare Worker CORS relay for Alight Motion share links & non-CORS package downloads on static hosts |
+| [`docs`](docs) & [`re/notes`](re/notes) | Technical documentation, deployment guides, and reverse-engineering reference notes |
 
-Design notes and the development plan are available in Indonesian. [Architecture](docs/ARCHITECTURE.md) · [Project plan](docs/PLAN.md)
+## Scripts
+
+```sh
+npm run build      # Build am-core -> am-render -> web (dist/)
+npm run typecheck  # TypeScript strict check across all workspaces
+npm test           # Run full Vitest suite (12 test files, 163 tests)
+npm run dev        # Start Vite dev server with built-in local link proxy
+```
 
 ## Contributors
 
+- [@kexlyu24](https://github.com/kexlyu24)
 - [@1levia](https://github.com/1levia)
