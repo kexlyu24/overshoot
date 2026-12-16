@@ -1746,7 +1746,8 @@ export interface SceneBreadcrumb {
   label: string;
 }
 
-function collectReferencedMediaUris(layers: readonly AmLayer[], uris: Set<string>): void {
+/** Adds every media URI the layers use (fills, sources, URI properties), nested scenes included. */
+export function collectReferencedMediaUris(layers: readonly AmLayer[], uris: Set<string>): void {
   for (const layer of layers) {
     if (layer.fillImage) {
       uris.add(layer.fillImage);

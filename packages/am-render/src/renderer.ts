@@ -1,6 +1,7 @@
 import {
   applyLayerParenting,
   bakeCamera,
+  collectReferencedMediaUris,
   colorAtop,
   evaluateKeyable,
   evaluatePathContours,
@@ -621,6 +622,12 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       }
     };
     walk(project);
+    // Layers can use media no <media> entry declares (e.g. Alight Motion's `sample:` images in presets).
+    const referenced = new Set<string>();
+    collectReferencedMediaUris(project.layers, referenced);
+    for (const uri of referenced) {
+      if (!seen.has(uri)) out.push({ uri });
+    }
     return out;
   }
 

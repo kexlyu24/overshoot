@@ -32,6 +32,7 @@ import {
   addEffectToLayer,
   addLayer,
   addMediaLayer,
+  collectReferencedMediaUris,
   createBlankProject,
   createEmbedSceneGroup,
   deleteEffectPropertyKeyframe,
@@ -1777,5 +1778,20 @@ describe('getSceneAtPath and updateSceneAtPath (nested scene navigation)', () =>
     expect(roundTripped.layers.some((l) => l.tag === 'embedScene' && l.label === 'Imported Preset')).toBe(
       true,
     );
+  });
+});
+
+describe('collectReferencedMediaUris', () => {
+  it('finds media used inside a group that no <media> entry declares', () => {
+    let p = createBlankProject();
+    const a = addLayer(p, 'rect', 0);
+    p = a.project;
+    const g = createEmbedSceneGroup(p, [a.layerId], 'Photo group');
+    const nested = g.project.layers.find((l) => l.id === g.groupId)!.nestedScene!;
+    nested.layers[0]!.fillImage = 'sample:kitten1';
+    const uris = new Set<string>();
+    collectReferencedMediaUris(g.project.layers, uris);
+    expect(nested.media.some((m) => m.uri === 'sample:kitten1')).toBe(false);
+    expect(uris.has('sample:kitten1')).toBe(true);
   });
 });
