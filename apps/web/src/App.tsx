@@ -35,6 +35,7 @@ import {
   updateEffectPropertyEasing,
   updateFillColorAtTime,
   updateLayerMeta,
+  setMediaFillMode,
   updateLayerText,
   updateLayerTiming,
   updateSceneAtPath,
@@ -48,6 +49,7 @@ import {
   type AmProperty,
   type AmPropertyType,
   type AmPropertyValue,
+  type AmTextureCropMode,
   type AmTransform,
   type SolidColor,
 } from '@web-motion/am-core';
@@ -1260,6 +1262,16 @@ export function App() {
       const path = scenePathRef.current;
       const nextRoot = path.length === 0 ? updater(root) : updateSceneAtPath(root, path, updater);
       commitProjectEdit(nextRoot, txKey);
+    },
+    [commitProjectEdit],
+  );
+
+  const handleSetCropMode = useCallback(
+    (mode: AmTextureCropMode, uri?: string) => {
+      const root = projectRef.current;
+      if (!root) return;
+      const next = setMediaFillMode(root, mode, uri);
+      if (next !== root) commitProjectEdit(next);
     },
     [commitProjectEdit],
   );
@@ -2911,6 +2923,7 @@ export function App() {
           onAutoMatchFiles={handleAutoMatchFiles}
           onGenerateSyntheticMissing={handleGenerateSyntheticMissing}
           onGenerateSyntheticOne={handleGenerateSyntheticOne}
+          onSetCropMode={handleSetCropMode}
         />
 
         {/* Export Modal Panel */}

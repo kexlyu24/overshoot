@@ -25,6 +25,7 @@ import type {
   AmPropertyValue,
   AmSceneMeta,
   AmTextData,
+  AmTextureCropMode,
   AmTransform,
   SolidColor,
   Vec2,
@@ -1780,6 +1781,35 @@ export function collectReferencedMediaUris(layers: readonly AmLayer[], uris: Set
       collectReferencedMediaUris(layer.nestedScene.layers, uris);
     }
   }
+}
+
+/** URI a layer draws as its media fill (the one `mediaFillMode` crops), matching the renderer. */
+export function mediaFillUri(layer: AmLayer): string | undefined {
+  const uri = layer.fillVideo ?? layer.fillImage ?? layer.src;
+  if (!uri) return undefined;
+  return layer.fillType === 'media' || layer.tag === 'image' || layer.tag === 'video' ? uri : undefined;
+}
+
+/**
+ * Set `mediaFillMode` on every media-fill layer, nested scenes included.
+ * With `uri`, only layers drawing that media change.
+ */
+export function setMediaFillMode(project: AmProject, mode: AmTextureCropMode, uri?: string): AmProject {
+  let changed = false;
+  const layers = project.layers.map((layer) => {
+    let next = layer;
+    const fill = mediaFillUri(layer);
+    if (fill && (uri === undefined || fill === uri) && (layer.mediaFillMode ?? 'fill') !== mode) {
+      next = { ...next, mediaFillMode: mode };
+    }
+    if (layer.nestedScene) {
+      const scene = setMediaFillMode(layer.nestedScene, mode, uri);
+      if (scene !== layer.nestedScene) next = { ...next, nestedScene: scene };
+    }
+    if (next !== layer) changed = true;
+    return next;
+  });
+  return changed ? { ...project, layers } : project;
 }
 
 function fitMediaHalfExtents(

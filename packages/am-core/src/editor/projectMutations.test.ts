@@ -51,6 +51,7 @@ import {
   reorderLayer,
   setKeyableValueAtTime,
   setKeyframeEasing,
+  setMediaFillMode,
   splitLayerAtTime,
   toggleBookmark,
   toggleEffectHidden,
@@ -1793,5 +1794,30 @@ describe('collectReferencedMediaUris', () => {
     collectReferencedMediaUris(g.project.layers, uris);
     expect(nested.media.some((m) => m.uri === 'sample:kitten1')).toBe(false);
     expect(uris.has('sample:kitten1')).toBe(true);
+  });
+});
+
+describe('setMediaFillMode', () => {
+  it('sets every media layer, inside groups too, and can target one uri', () => {
+    let p = createBlankProject();
+    const a = addLayer(p, 'rect', 0);
+    const b = addLayer(a.project, 'rect', 0);
+    const plain = addLayer(b.project, 'rect', 0);
+    const g = createEmbedSceneGroup(plain.project, [a.layerId], 'Photo group');
+    p = g.project;
+    const nested = p.layers.find((l) => l.id === g.groupId)!.nestedScene!;
+    Object.assign(nested.layers[0]!, { fillType: 'media', fillImage: 'sample:kitten1' });
+    Object.assign(p.layers.find((l) => l.id === b.layerId)!, { fillType: 'media', fillImage: 'sample:cat2' });
+
+    const all = setMediaFillMode(p, 'fit');
+    const inGroup = (proj: typeof p) => proj.layers.find((l) => l.id === g.groupId)!.nestedScene!.layers[0]!;
+    expect(inGroup(all).mediaFillMode).toBe('fit');
+    expect(all.layers.find((l) => l.id === b.layerId)!.mediaFillMode).toBe('fit');
+    expect(all.layers.find((l) => l.id === plain.layerId)!.mediaFillMode).toBeUndefined();
+    expect(setMediaFillMode(all, 'fit')).toBe(all);
+
+    const one = setMediaFillMode(all, 'stretch', 'sample:cat2');
+    expect(one.layers.find((l) => l.id === b.layerId)!.mediaFillMode).toBe('stretch');
+    expect(inGroup(one).mediaFillMode).toBe('fit');
   });
 });

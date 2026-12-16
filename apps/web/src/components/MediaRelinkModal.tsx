@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import type { AmMediaItem, AmProject } from '@web-motion/am-core';
+import { mediaFillUri, type AmLayer, type AmMediaItem, type AmProject, type AmTextureCropMode } from '@web-motion/am-core';
 import type { MediaAssetEntry, MediaAssetStatus } from '@web-motion/am-render';
 
 export interface MediaRelinkModalProps {
@@ -11,6 +11,34 @@ export interface MediaRelinkModalProps {
   onAutoMatchFiles: (files: File[]) => Promise<{ matched: number; unmatched: string[] }>;
   onGenerateSyntheticMissing: () => void;
   onGenerateSyntheticOne: (uri: string, label?: string) => void;
+  /** Without `uri`, applies to every media layer. */
+  onSetCropMode: (mode: AmTextureCropMode, uri?: string) => void;
+}
+
+const CROP_MODES: ReadonlyArray<{ value: AmTextureCropMode; label: string }> = [
+  { value: 'fill', label: 'Fill' },
+  { value: 'fit', label: 'Fit' },
+  { value: 'stretch', label: 'Stretch' },
+];
+
+/** Crop modes in use per media uri, nested scenes included. */
+function collectCropModes(layers: readonly AmLayer[], out: Map<string, Set<AmTextureCropMode>>) {
+  for (const layer of layers) {
+    const uri = mediaFillUri(layer);
+    if (uri) {
+      const set = out.get(uri) ?? new Set<AmTextureCropMode>();
+      set.add(layer.mediaFillMode ?? 'fill');
+      out.set(uri, set);
+    }
+    if (layer.nestedScene) collectCropModes(layer.nestedScene.layers, out);
+  }
+}
+
+/** The one mode all given sets share, or null when mixed/empty. */
+function sharedMode(sets: Iterable<Set<AmTextureCropMode>>): AmTextureCropMode | null {
+  const all = new Set<AmTextureCropMode>();
+  for (const set of sets) for (const m of set) all.add(m);
+  return all.size === 1 ? [...all][0]! : null;
 }
 
 interface UnifiedMediaRow {
@@ -49,6 +77,7 @@ export function MediaRelinkModal({
   onAutoMatchFiles,
   onGenerateSyntheticMissing,
   onGenerateSyntheticOne,
+  onSetCropMode,
 }: MediaRelinkModalProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [matchSummary, setMatchSummary] = useState<string>('');
@@ -103,6 +132,13 @@ export function MediaRelinkModal({
 
     return list;
   }, [project, mediaAssets]);
+
+  const cropModes = useMemo(() => {
+    const map = new Map<string, Set<AmTextureCropMode>>();
+    if (project) collectCropModes(project.layers, map);
+    return map;
+  }, [project]);
+  const allCropMode = sharedMode(cropModes.values());
 
   const counts = useMemo(() => {
     let linked = 0;
@@ -254,6 +290,26 @@ export function MediaRelinkModal({
             </div>
           </div>
 
+          {cropModes.size > 0 && (
+            <div className="wm-media-crop-all">
+              <span title="Applies to every layer that shows a media file, inside groups too">
+                Media Crop Mode (all media layers){allCropMode ? '' : ' · mixed'}
+              </span>
+              <div className="wm-segmented">
+                {CROP_MODES.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={allCropMode === opt.value ? 'is-active' : ''}
+                    onClick={() => onSetCropMode(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {matchSummary && <div className="wm-match-banner">{matchSummary}</div>}
 
           {rows.length === 0 ? (
@@ -288,6 +344,25 @@ export function MediaRelinkModal({
                     </div>
 
                     <div className="wm-media-row-actions">
+                      {cropModes.has(row.uri) && (
+                        <select
+                          className="wm-speed-select"
+                          style={{ height: 26 }}
+                          title="Media Crop Mode for layers using this media"
+                          aria-label={`Media crop mode for ${row.displayName}`}
+                          value={sharedMode([cropModes.get(row.uri)!]) ?? ''}
+                          onChange={(e) => onSetCropMode(e.target.value as AmTextureCropMode, row.uri)}
+                        >
+                          <option value="" disabled>
+                            Mixed
+                          </option>
+                          {CROP_MODES.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {row.status === 'missing' && (
                         <button
                           type="button"
