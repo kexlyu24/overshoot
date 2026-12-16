@@ -18,8 +18,8 @@ export const RAM_PREVIEW_BUDGET_OPTIONS_MB = [512, 1024, 2048, 4096] as const;
 export const DISK_CACHE_BUDGET_OPTIONS_GB = [1, 2, 5, 10, 20] as const;
 
 export interface RamPreviewSettings {
-  /** RAM Preview on/off: when on, Play caches the frames first, then plays them in real time. */
-  cacheBeforePlayback: boolean;
+  /** RAM Preview on/off: when on, Play starts at once and caches each frame into RAM as it plays. */
+  cacheOnPlay: boolean;
   resolution: RamPreviewResolution;
   budgetMb: number;
   /** Keep compressed frames on disk (OPFS) so they survive reloads. */
@@ -30,7 +30,7 @@ export interface RamPreviewSettings {
 }
 
 export const DEFAULT_RAM_PREVIEW_SETTINGS: RamPreviewSettings = {
-  cacheBeforePlayback: true,
+  cacheOnPlay: true,
   resolution: 'half',
   budgetMb: 1024,
   diskEnabled: true,
@@ -44,11 +44,12 @@ export function loadRamPreviewSettings(): RamPreviewSettings {
   const d = DEFAULT_RAM_PREVIEW_SETTINGS;
   try {
     const parsed = JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? 'null') as
-      | Partial<RamPreviewSettings>
+      | (Partial<RamPreviewSettings> & { cacheBeforePlayback?: boolean })
       | null;
+    // `cacheBeforePlayback` is the older name of the same on/off switch.
+    const cacheOnPlay = parsed?.cacheOnPlay ?? parsed?.cacheBeforePlayback;
     return {
-      cacheBeforePlayback:
-        typeof parsed?.cacheBeforePlayback === 'boolean' ? parsed.cacheBeforePlayback : d.cacheBeforePlayback,
+      cacheOnPlay: typeof cacheOnPlay === 'boolean' ? cacheOnPlay : d.cacheOnPlay,
       resolution:
         parsed?.resolution && parsed.resolution in RAM_PREVIEW_SCALES ? parsed.resolution : d.resolution,
       budgetMb: RAM_PREVIEW_BUDGET_OPTIONS_MB.includes(parsed?.budgetMb as 1024)

@@ -4,6 +4,7 @@ import {
   RamPreviewStore,
   buildRamPreview,
   frameRanges,
+  loadRamPreviewSettings,
   ramPreviewFrameAt,
   ramPreviewFrameCount,
   type RamPreviewDiskTarget,
@@ -88,6 +89,22 @@ describe('RamPreviewStore', () => {
     expect(store.sync('env1:half')).toBe(false);
     expect(store.sync('env2:half')).toBe(true);
     expect(store.totalBytes).toBe(0);
+  });
+});
+
+describe('loadRamPreviewSettings', () => {
+  it('keeps the RAM Preview switch saved under its older name', () => {
+    const saved = (json: unknown) => {
+      (globalThis as { window?: unknown }).window = { localStorage: { getItem: () => JSON.stringify(json) } };
+      return loadRamPreviewSettings().cacheOnPlay;
+    };
+    try {
+      expect(saved({ cacheBeforePlayback: false })).toBe(false);
+      expect(saved({ cacheOnPlay: false, cacheBeforePlayback: true })).toBe(false);
+      expect(saved({})).toBe(true);
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
   });
 });
 

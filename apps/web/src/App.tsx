@@ -526,10 +526,6 @@ export function App() {
       isPlayingRef.current = true;
       setIsPlaying(true);
     },
-    startPlayback: () => {
-      isPlayingRef.current = true;
-      setIsPlaying(true);
-    },
     stopPlayback: () => {
       isPlayingRef.current = false;
       setIsPlaying(false);
@@ -542,9 +538,8 @@ export function App() {
     abortBuild: previewAbortBuild,
     isBuilding: previewIsBuilding,
     isCachingForPlayback: previewIsCachingForPlayback,
-    cacheBeforePlayback: previewCacheBeforePlayback,
+    playbackFrame: previewPlaybackFrame,
     startRamPreview,
-    playWithCache,
   } = previewCache;
 
   const syncMediaAssetsFromRenderer = useCallback((proj: AmProject | null) => {
@@ -590,7 +585,8 @@ export function App() {
     setMediaAssets(Array.from(merged.values()));
   }, []);
 
-  const renderAtTime = useCallback((timeMs: number, playing: boolean) => {
+  /** `audio`: play sound along (default: while playing). */
+  const renderAtTime = useCallback((timeMs: number, playing: boolean, audio = playing) => {
     const renderer = rendererRef.current;
     const proj = activeProjectRef.current;
     if (!renderer || !proj) return;
@@ -609,7 +605,7 @@ export function App() {
       setStats(renderer.renderFrame(clamped));
     }
     const states = renderer.getLayerStates(clamped);
-    renderer.syncAudio(clamped, playing, playbackRateRef.current);
+    renderer.syncAudio(clamped, audio, playbackRateRef.current);
 
     setLayerStates(states);
   }, [previewBeforeRender, previewCachedFrame]);
@@ -1009,6 +1005,7 @@ export function App() {
 
     let rafId = 0;
     let lastTimestamp = performance.now();
+    let lastHoldAt = -Infinity;
 
     const tick = (now: number) => {
       if (!isPlayingRef.current || isRecordingRef.current) return;
@@ -1030,9 +1027,19 @@ export function App() {
         }
       }
 
+      // RAM Preview on: hold the playhead until the next frame is cached.
+      const proj = activeProjectRef.current;
+      if (proj && previewPlaybackFrame(proj, ramPreviewFrameAt(nextTime, sceneFphs(proj))) === 'wait') {
+        rendererRef.current?.syncAudio(currentTimeRef.current, false);
+        lastHoldAt = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
       currentTimeRef.current = nextTime;
       setCurrentTimeMs(nextTime);
-      renderAtTime(nextTime, true);
+      // Muted while playback keeps waiting for frames (slower than real time), like After Effects.
+      renderAtTime(nextTime, true, now - lastHoldAt > 300);
 
       rafId = requestAnimationFrame(tick);
     };
@@ -1048,7 +1055,7 @@ export function App() {
         renderAtTime(currentTimeRef.current, false);
       }
     };
-  }, [isPlaying, isRecording, activeProject, renderAtTime]);
+  }, [isPlaying, isRecording, activeProject, renderAtTime, previewPlaybackFrame]);
 
   const handleSeek = useCallback(
     (timeMs: number) => {
@@ -1080,12 +1087,8 @@ export function App() {
       currentTimeRef.current = 0;
       setCurrentTimeMs(0);
     }
-    if (!isPlayingRef.current && previewCacheBeforePlayback()) {
-      void playWithCache();
-      return;
-    }
     setIsPlaying((prev) => !prev);
-  }, [previewAbortBuild, previewIsCachingForPlayback, previewCacheBeforePlayback, playWithCache]);
+  }, [previewAbortBuild, previewIsCachingForPlayback]);
 
   const handleStepFrame = useCallback(
     (deltaFrames: number) => {
@@ -2641,9 +2644,9 @@ export function App() {
           onPasteEffect={() => selectedLayerId && editorActions.pasteEffect?.(selectedLayerId)}
           onTogglePlay={handleTogglePlay}
           ramPreviewBuilding={previewCache.status?.building === 'ram'}
-          ramPreviewOnPlay={previewCache.settings.cacheBeforePlayback}
+          ramPreviewOnPlay={previewCache.settings.cacheOnPlay}
           onToggleRamPreviewOnPlay={() =>
-            previewCache.changeSettings({ cacheBeforePlayback: !previewCache.settings.cacheBeforePlayback })
+            previewCache.changeSettings({ cacheOnPlay: !previewCache.settings.cacheOnPlay })
           }
           onRamPreview={() => void startRamPreview()}
           onClearRamCache={previewCache.purgeRam}
