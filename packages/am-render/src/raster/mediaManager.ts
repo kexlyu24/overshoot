@@ -522,6 +522,8 @@ export class MediaManager {
 
       this.attachVideoFrameListeners(rec, video);
       rec.element = video;
+      // A render while loading uploaded the placeholder into this texture.
+      rec.textureDirty = true;
       rec.entry.width = video.videoWidth || rec.entry.width || 512;
       rec.entry.height = video.videoHeight || rec.entry.height || 512;
       if (Number.isFinite(video.duration) && video.duration > 0) {
@@ -550,6 +552,8 @@ export class MediaManager {
     }
 
     rec.element = img;
+    // A render while loading uploaded the placeholder into this texture.
+    rec.textureDirty = true;
     rec.entry.kind = 'image';
     rec.entry.width = img.naturalWidth || img.width || rec.entry.width || 512;
     rec.entry.height = img.naturalHeight || img.height || rec.entry.height || 512;
