@@ -13,6 +13,7 @@ import {
   SearchIcon,
 } from './AeIcons.js';
 import { LayerInspector } from './LayerInspector.js';
+import { ASSET_DRAG_TYPE } from '../import/dropFiles.js';
 
 export type LeftDockTab = 'project' | 'effects';
 
@@ -254,12 +255,24 @@ export function AeLeftDock({
                           : 'Missing';
 
                     return (
-                      <div key={asset.uri} className="ae-bin-row-wrap">
+                      <div
+                        key={asset.uri}
+                        className="ae-bin-row-wrap"
+                        draggable={asset.status !== 'missing'}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(ASSET_DRAG_TYPE, asset.uri);
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
+                      >
                         <button
                           type="button"
                           className="ae-bin-row"
                           onClick={onOpenMediaRelink}
-                          title={`${name} (${asset.uri}) — click to open Media Relinker`}
+                          title={
+                            asset.status === 'missing'
+                              ? `${name} (${asset.uri}) — click to open Media Relinker`
+                              : `${name} — drag onto the timeline or composition to add a layer · click to open Media Relinker`
+                          }
                         >
                           <span className={`ae-bin-icon ${iconClass}`}>
                             {asset.kind === 'audio' ? (
