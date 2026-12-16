@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { serializeProject, type AmProject } from '@web-motion/am-core';
+import { serializeProject, timeFromFrameNumber, type AmProject } from '@web-motion/am-core';
 import type { AmSceneRenderer, MediaAssetEntry } from '@web-motion/am-render';
 import {
   RAM_PREVIEW_SCALES,
@@ -82,8 +82,6 @@ export interface PreviewCacheDeps {
   checkerboard: boolean;
   mediaAssets: MediaAssetEntry[];
   startPlaybackFromStart: () => void;
-  /** Starts playing from the current playhead. */
-  startPlayback: () => void;
   stopPlayback: () => void;
   showToast: (message: string) => void;
 }
@@ -111,6 +109,8 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
   const storeRef = useRef<RamPreviewStore<AmProject> | null>(null);
   const diskRef = useRef<DiskFrameCache | null>(null);
   const buildRef = useRef<{ controller: AbortController; mode: BuildMode; done: Promise<void> } | null>(null);
+  /** Set when caching while playing has to stop (RAM full, render error): the rest plays live. */
+  const playLiveRef = useRef(false);
   const activeDiskRef = useRef<{ proj: AmProject; key: string; frames: ReadonlySet<number> } | null>(null);
   const diskKeyMemo = useRef(new WeakMap<AmProject, { env: string; key: Promise<string> }>());
   /** Disk keys written this session -> resource revision and key inputs they were written under. */
@@ -213,8 +213,7 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
   }, []);
 
   const runBuild = useCallback(
-    /** `fromPlayhead`: Play with RAM Preview on — cache from the playhead, then play from there. */
-    async (mode: BuildMode, fromPlayhead = false) => {
+    async (mode: BuildMode) => {
       const running = buildRef.current;
       if (running) {
         if (mode === 'idle') return;
@@ -292,7 +291,7 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
           scale,
           isStale: () => renderer.getProject() !== proj || renderer.getContentRevision() !== revision,
           signal: controller.signal,
-          startFrame: mode === 'idle' || fromPlayhead ? ramPreviewFrameAt(d.currentTimeRef.current, fphs) : 0,
+          startFrame: mode === 'idle' ? ramPreviewFrameAt(d.currentTimeRef.current, fphs) : 0,
           disk: target,
           fillRamFromDisk: mode === 'ram',
           // Someone is waiting to play: skip the slow encode-to-disk when idle caching will persist
@@ -323,16 +322,13 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
       }
 
       const after = depsRef.current;
-      // A font or relink mid-cache shouldn't swallow the Play press: play what is cached.
-      const playAnyway = fromPlayhead && status === 'stale';
-      if (mode === 'ram' && (status === 'complete' || status === 'full' || playAnyway)) {
+      if (mode === 'ram' && (status === 'complete' || status === 'full')) {
         if (status === 'full') {
           after.showToast(
             `RAM cache full: ${storeRef.current?.get(proj)?.frameCount ?? 0}/${totalFrames} frames cached. Lower the resolution, raise the limit, or turn on the disk cache.`,
           );
         }
-        if (fromPlayhead) after.startPlayback();
-        else after.startPlaybackFromStart();
+        after.startPlaybackFromStart();
         return;
       }
       if (mode === 'ram' && status === 'stale') after.showToast('RAM preview stopped: the composition changed.');
@@ -348,9 +344,14 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
   const startRamPreview = useCallback(() => runBuild('ram'), [runBuild]);
   const isBuilding = useCallback(() => buildRef.current !== null, []);
   const isCachingForPlayback = useCallback(() => buildRef.current?.mode === 'ram', []);
-  const cacheBeforePlayback = useCallback(() => settingsRef.current.cacheBeforePlayback, []);
-  /** Play with RAM Preview on: cache from the playhead (instant when already cached), then play. */
-  const playWithCache = useCallback(() => runBuild('ram', true), [runBuild]);
+  /**
+   * Playback asks this for every frame it reaches. `ready`: the frame is in RAM. `wait`: RAM Preview
+   * is on and the frame is still being cached, so hold the playhead. `live`: render it live.
+   */
+  const playbackFrame = useCallback((proj: AmProject, frame: number): 'ready' | 'wait' | 'live' => {
+    if (storeRef.current?.get(proj)?.has(frame)) return 'ready';
+    return settingsRef.current.cacheOnPlay && !playLiveRef.current ? 'wait' : 'live';
+  }, []);
 
   const purgeRam = useCallback(() => {
     abortBuild();
@@ -537,6 +538,91 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
     };
   }, [deps.isPlaying, deps.activeProject, getStore, refreshStatus]);
 
+  // RAM Preview on: cache the frames playback is about to reach, exactly like a RAM preview build,
+  // while it plays. Playback holds on a frame until it is cached (see playbackFrame).
+  useEffect(() => {
+    if (!deps.isPlaying || !deps.activeProject || !settings.cacheOnPlay) return;
+    playLiveRef.current = false;
+    let cancelled = false;
+    const stale = (renderer: AmSceneRenderer, proj: AmProject, revision: number) =>
+      cancelled || renderer.getProject() !== proj || renderer.getContentRevision() !== revision;
+    void (async () => {
+      let lastUiUpdate = 0;
+      let unshown = false;
+      while (!cancelled && !playLiveRef.current) {
+        const d = depsRef.current;
+        const renderer = d.rendererRef.current;
+        const proj = d.activeProjectRef.current;
+        const canvas = d.canvasRef.current;
+        if (!renderer || !proj || !canvas || d.isRecordingRef.current) break;
+        try {
+          checkEnv(renderer);
+          const fphs = sceneFphs(proj);
+          const total = ramPreviewFrameCount(proj.scene.totalTime, fphs);
+          const scale = RAM_PREVIEW_SCALES[settingsRef.current.resolution];
+          const width = Math.max(1, Math.round(proj.scene.width * scale));
+          const height = Math.max(1, Math.round(proj.scene.height * scale));
+          const store = getStore();
+          const cache = store.acquire(proj, total * width * height * 4);
+          const head = ramPreviewFrameAt(d.currentTimeRef.current, fphs);
+          let target = -1;
+          for (let i = 0; i < total && target < 0; i++) {
+            if (!cache.has((head + i) % total)) target = (head + i) % total;
+          }
+          if (target < 0) {
+            if (unshown) refreshStatus();
+            unshown = false;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            continue;
+          }
+          const revision = renderer.getContentRevision();
+          let image: ImageBitmap | null = null;
+          const active = activeDiskRef.current;
+          if (active?.proj === proj && active.frames.has(target) && diskRef.current) {
+            const data = await diskRef.current.read(active.key, target).catch(() => null);
+            image = data ? await decodeFrame(data).catch(() => null) : null;
+          }
+          if (!image) {
+            const timeMs = Math.min(proj.scene.totalTime, timeFromFrameNumber(target, fphs));
+            // Exact per-frame video seeks, like a RAM preview build
+            await renderer.prepareFrame(timeMs);
+            if (stale(renderer, proj, revision)) continue;
+            renderer.renderFrame(timeMs, { width, height });
+            const pending = createImageBitmap(canvas, { premultiplyAlpha: 'premultiply' });
+            // This frame may be ahead of the playhead: put back the frame playback is showing.
+            const shown = cache.get(ramPreviewFrameAt(d.currentTimeRef.current, fphs));
+            if (shown) renderer.presentImage(shown);
+            image = await pending;
+          }
+          if (stale(renderer, proj, revision) || store.get(proj) !== cache || cache.has(target)) {
+            image.close();
+            continue;
+          }
+          if (!cache.put(target, image)) {
+            playLiveRef.current = true;
+            d.showToast(
+              `RAM cache full: ${cache.frameCount}/${total} frames cached, the rest plays live. Lower the resolution or raise the limit.`,
+            );
+          }
+          unshown = true;
+          const now = performance.now();
+          if (now - lastUiUpdate > 150) {
+            lastUiUpdate = now;
+            unshown = false;
+            refreshStatus();
+          }
+        } catch {
+          // Never leave playback holding on a frame that can't be cached.
+          playLiveRef.current = true;
+        }
+      }
+      refreshStatus();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [deps.isPlaying, deps.activeProject, settings.cacheOnPlay, checkEnv, getStore, refreshStatus]);
+
   // Cache in the background once the editor sits still.
   useEffect(() => {
     if (!settings.idleCache || !deps.activeProject || deps.isPlaying || deps.isRecording) return;
@@ -573,11 +659,10 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
     beforeRender,
     cachedFrame,
     startRamPreview,
-    playWithCache,
+    playbackFrame,
     abortBuild,
     isBuilding,
     isCachingForPlayback,
-    cacheBeforePlayback,
     purgeRam,
     purgeDisk,
     changeSettings,

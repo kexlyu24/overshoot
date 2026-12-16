@@ -380,18 +380,18 @@ export function AeRightDock({
                   <div className="ae-preview-row" style={{ flexWrap: 'wrap', rowGap: 4 }}>
                     <button
                       type="button"
-                      className={`ae-ram-btn ${settings.cacheBeforePlayback ? '' : 'is-off'}`}
-                      aria-pressed={settings.cacheBeforePlayback}
+                      className={`ae-ram-btn ${settings.cacheOnPlay ? '' : 'is-off'}`}
+                      aria-pressed={settings.cacheOnPlay}
                       onClick={() =>
-                        ramPreview.onChangeSettings({ cacheBeforePlayback: !settings.cacheBeforePlayback })
+                        ramPreview.onChangeSettings({ cacheOnPlay: !settings.cacheOnPlay })
                       }
                       title={
-                        settings.cacheBeforePlayback
-                          ? 'RAM Preview on: Play caches frames into memory first, then plays them in real time'
+                        settings.cacheOnPlay
+                          ? 'RAM Preview on: Play starts at once and caches each frame into memory as it plays; once cached, frames play in real time'
                           : 'RAM Preview off: Play renders frames live'
                       }
                     >
-                      RAM Preview: {settings.cacheBeforePlayback ? 'On' : 'Off'}
+                      RAM Preview: {settings.cacheOnPlay ? 'On' : 'Off'}
                     </button>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       <select
