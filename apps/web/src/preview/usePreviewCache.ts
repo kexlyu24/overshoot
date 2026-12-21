@@ -37,24 +37,6 @@ export function sceneFphs(project: AmProject): number {
 }
 
 /**
- * True when a visible layer of the composition (or a pre-comp inside it) shows a linked video.
- * Caching such a frame needs an exact video seek (100–300 ms for HD/2K H.264), far slower than
- * playback, so playback must not hold on those frames.
- */
-export function usesLinkedVideo(project: AmProject, media: readonly MediaAssetEntry[]): boolean {
-  const videos = new Set(media.filter((m) => m.kind === 'video' && m.status === 'linked').map((m) => m.uri));
-  if (!videos.size) return false;
-  const walk = (proj: AmProject): boolean =>
-    proj.layers.some((layer) => {
-      if (layer.hidden || layer.tag === 'audio') return false;
-      if (layer.nestedScene) return walk(layer.nestedScene);
-      const uri = layer.fillVideo ?? layer.fillImage ?? layer.src;
-      return Boolean(uri && videos.has(uri));
-    });
-  return walk(project);
-}
-
-/**
  * Visibility overrides that actually change what the composition shows: an override equal to the
  * layer's own `hidden` flag (e.g. hide then show again) renders the same frames as no override.
  */
@@ -560,10 +542,7 @@ export function usePreviewCache(deps: PreviewCacheDeps) {
   // while it plays. Playback holds on a frame until it is cached (see playbackFrame).
   useEffect(() => {
     if (!deps.isPlaying || !deps.activeProject || !settings.cacheOnPlay) return;
-    const renderer0 = depsRef.current.rendererRef.current;
-    // Video comps play live in real time; idle caching and Numpad 0 still cache them exactly.
-    playLiveRef.current = Boolean(renderer0 && usesLinkedVideo(deps.activeProject, renderer0.getMediaAssets()));
-    if (playLiveRef.current) return;
+    playLiveRef.current = false;
     let cancelled = false;
     const stale = (renderer: AmSceneRenderer, proj: AmProject, revision: number) =>
       cancelled || renderer.getProject() !== proj || renderer.getContentRevision() !== revision;
