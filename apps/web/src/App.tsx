@@ -79,7 +79,8 @@ import { PanelSplitter } from './components/PanelSplitter.js';
 import { CloseIcon } from './components/AeIcons.js';
 import { ViewportStage } from './components/ViewportStage.js';
 import { TimelineBar } from './components/TimelineBar.js';
-import { editTimelineKeyframe } from './timelineKeyframes.js';
+import { adjacentKeyTime, editKeyframes, editTimelineKeyframe, nextTwirlView, type KeyRef, type TwirlView } from './timelineKeyframes.js';
+import { ContextMenu, type ContextMenuEntry } from './components/ContextMenu.js';
 import { ASSET_DRAG_TYPE, sortDroppedFiles, unlinkedMediaNames } from './import/dropFiles.js';
 import { ramPreviewFrameAt } from './preview/ramPreview.js';
 import { sceneFphs, usePreviewCache } from './preview/usePreviewCache.js';
@@ -341,6 +342,53 @@ function loadSavedPanelLayout(): AePanelLayoutSizes {
   }
 }
 
+type LayerCommand =
+  | 'twirl-keyed' | 'duplicate' | 'split' | 'delete' | 'precompose' | 'ungroup' | 'enter'
+  | 'forward' | 'backward' | 'front' | 'back' | 'visibility' | 'lock'
+  | 'add-effect' | 'paste-effect' | 'effect-controls'
+  | 'in-to-playhead' | 'out-to-playhead' | 'trim-in' | 'trim-out';
+
+/** Layer right-click menu, After Effects order and shortcuts. */
+function layerMenuEntries(
+  layer: AmLayer,
+  ctx: { timeMs: number; hidden: boolean; revealed: boolean; canPaste: boolean; run: (command: LayerCommand) => void },
+): ContextMenuEntry[] {
+  const locked = Boolean(layer.locked);
+  const item = (label: string, command: LayerCommand, shortcut?: string, disabled = false, checked?: boolean): ContextMenuEntry => ({
+    kind: 'item', label, shortcut, disabled, checked, onClick: () => ctx.run(command),
+  });
+  const group = layer.tag === 'embedScene';
+  return [
+    item('Reveal Animated Properties', 'twirl-keyed', 'U', false, ctx.revealed),
+    item('Effect Controls', 'effect-controls', 'F3'),
+    item('Add Effect…', 'add-effect', undefined, locked),
+    item('Paste Effect', 'paste-effect', undefined, locked || !ctx.canPaste),
+    { kind: 'sep' },
+    item('Duplicate', 'duplicate', 'Ctrl+D'),
+    item('Split Layer', 'split', 'Ctrl+Shift+D', locked || !(layer.startTime + 32 < ctx.timeMs && ctx.timeMs < layer.endTime - 32)),
+    item('Delete', 'delete', 'Delete', locked),
+    { kind: 'sep' },
+    ...(group
+      ? [item('Open Pre-comp', 'enter'), item('Ungroup Pre-comp', 'ungroup', undefined, locked)]
+      : [item('Pre-compose…', 'precompose', 'Ctrl+Shift+C', locked)]),
+    { kind: 'sep' },
+    { kind: 'label', label: 'Arrange' },
+    item('Bring Layer to Front', 'front', 'Ctrl+Shift+]', locked),
+    item('Bring Layer Forward', 'forward', 'Ctrl+]', locked),
+    item('Send Layer Backward', 'backward', 'Ctrl+[', locked),
+    item('Send Layer to Back', 'back', 'Ctrl+Shift+[', locked),
+    { kind: 'sep' },
+    { kind: 'label', label: 'Time' },
+    item('Move In Point to Playhead', 'in-to-playhead', '[', locked),
+    item('Move Out Point to Playhead', 'out-to-playhead', ']', locked),
+    item('Trim In Point to Playhead', 'trim-in', 'Alt+[', locked || ctx.timeMs >= layer.endTime - 32),
+    item('Trim Out Point to Playhead', 'trim-out', 'Alt+]', locked || ctx.timeMs <= layer.startTime + 32),
+    { kind: 'sep' },
+    item('Video (Visible)', 'visibility', undefined, false, !ctx.hidden),
+    item('Lock', 'lock', 'Ctrl+L', false, locked),
+  ];
+}
+
 function captureCanvasThumbnail(canvas: HTMLCanvasElement | null): string | undefined {
   if (!canvas || canvas.width <= 0 || canvas.height <= 0) return undefined;
   try {
@@ -376,6 +424,9 @@ export function App() {
   const [isRecording, setIsRecording] = useState<boolean>(false);
 
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
+  const [twirl, setTwirl] = useState<Record<string, TwirlView>>({});
+  const [graphKeys, setGraphKeys] = useState<KeyRef[]>([]);
+  const [layerMenu, setLayerMenu] = useState<{ layerId: string; x: number; y: number } | null>(null);
   const [hiddenOverrides, setHiddenOverrides] = useState<Record<string, boolean>>({});
   const [stats, setStats] = useState<RenderStats | null>(null);
   const [layerStates, setLayerStates] = useState<LayerRenderState[]>([]);
@@ -612,6 +663,38 @@ export function App() {
     setLayerStates(states);
   }, [previewBeforeRender, previewCachedFrame]);
   renderAtTimeRef.current = renderAtTime;
+
+  // Render the live preview at the size it is shown (After Effects' Auto resolution), not the
+  // composition size: a 2160×3840 comp shown at 9% was drawing 8 MP per frame. Exports pass an
+  // explicit size; recording turns the limit off because it captures the canvas itself.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const renderer = rendererRef.current;
+    if (!canvas || !renderer) return;
+    if (isRecording) {
+      renderer.setViewportSize(null);
+      return;
+    }
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const dpr = window.devicePixelRatio || 1;
+      const width = Math.round(canvas.clientWidth * dpr);
+      const height = Math.round(canvas.clientHeight * dpr);
+      if (!width || !height) return;
+      renderer.setViewportSize({ width, height });
+      if (!isPlayingRef.current) renderAtTimeRef.current(currentTimeRef.current, false);
+    };
+    const observer = new ResizeObserver(() => {
+      if (!frame) frame = requestAnimationFrame(apply);
+    });
+    observer.observe(canvas);
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      renderer.setViewportSize(null);
+    };
+  }, [isRecording, activeProject]);
 
   // Initialize WebGL2 renderer once on mount
   useEffect(() => {
@@ -2086,6 +2169,15 @@ export function App() {
         commitActiveSceneEdit(() => next);
         return true;
       },
+      editTimelineKeys(refs, edit) {
+        const scene = activeProjectRef.current;
+        if (!scene || isRecordingRef.current) return null;
+        const result = editKeyframes(scene, refs, edit);
+        if (!result) return null;
+        setIsPlaying(false);
+        commitActiveSceneEdit(() => result.project);
+        return result.refs;
+      },
       openCurveEditor(target) {
         setCurveTarget(target);
       },
@@ -2334,6 +2426,104 @@ export function App() {
     [layerStates, selectedLayerId],
   );
 
+  const setLayerTwirl = useCallback((layerId: string, view: TwirlView | undefined) => {
+    setTwirl((prev) => {
+      const next = { ...prev };
+      if (view) next[layerId] = view;
+      else delete next[layerId];
+      return next;
+    });
+  }, []);
+  const openLayerMenu = useCallback((layerId: string, x: number, y: number) => setLayerMenu({ layerId, x, y }), []);
+  const closeLayerMenu = useCallback(() => setLayerMenu(null), []);
+
+  const openLayerEffects = useCallback(
+    (layerId: string) => {
+      setSelectedLayerId(layerId);
+      if (showLeftDock) {
+        setLeftDockTab('effects');
+        setFocusedPanel('left');
+      } else {
+        setShowRightDock(true);
+        setRightBottomTab('properties');
+        setFocusedPanel('right-bottom');
+      }
+    },
+    [showLeftDock],
+  );
+
+  /** Layer commands shared by the right-click menu and the After Effects shortcuts. */
+  const runLayerCommand = useCallback(
+    (command: LayerCommand, layerId: string) => {
+      const layer = activeProjectRef.current?.layers.find((l) => l.id === layerId);
+      if (!layer) return;
+      const now = Math.round(currentTimeRef.current);
+      const duration = layer.endTime - layer.startTime;
+      const editable = !layer.locked;
+      switch (command) {
+        case 'twirl-keyed':
+          return setTwirl((prev) => {
+            const next = { ...prev };
+            const view = nextTwirlView(prev[layerId], 'keyed', false);
+            if (view) next[layerId] = view;
+            else delete next[layerId];
+            return next;
+          });
+        case 'duplicate':
+          return editorActions.duplicateLayer(layerId);
+        case 'split':
+          if (editable && layer.startTime + 32 < now && now < layer.endTime - 32) editorActions.splitLayerAtTime(layerId, now);
+          return;
+        case 'delete':
+          if (editable) editorActions.deleteLayer(layerId);
+          return;
+        case 'precompose':
+          if (editable && layer.tag !== 'embedScene') editorActions.groupLayers?.([layerId]);
+          return;
+        case 'ungroup':
+          if (editable && layer.tag === 'embedScene') editorActions.ungroupEmbedScene?.(layerId);
+          return;
+        case 'enter':
+          if (layer.tag === 'embedScene') editorActions.enterEmbedScene?.(layerId);
+          return;
+        case 'forward':
+        case 'backward':
+        case 'front':
+        case 'back':
+          if (editable) {
+            editorActions.reorderLayer(layerId, ({ forward: 'up', backward: 'down', front: 'top', back: 'bottom' } as const)[command]);
+          }
+          return;
+        case 'visibility':
+          return handleToggleLayerVisibility(layer);
+        case 'lock':
+          return editorActions.updateLayerMeta(layerId, { locked: !layer.locked });
+        case 'add-effect':
+          if (editable) setAddEffectLayerId(layerId);
+          return;
+        case 'paste-effect':
+          if (editable) editorActions.pasteEffect?.(layerId);
+          return;
+        case 'effect-controls':
+          return openLayerEffects(layerId);
+        // [ / ]: move the layer so its in / out point sits at the playhead. Alt+[ / Alt+]: trim it there.
+        case 'in-to-playhead':
+          if (editable) editorActions.updateLayerTiming(layerId, now, now + duration, false);
+          return;
+        case 'out-to-playhead':
+          if (editable) editorActions.updateLayerTiming(layerId, Math.max(0, now - duration), Math.max(0, now - duration) + duration, false);
+          return;
+        case 'trim-in':
+          if (editable && now < layer.endTime - 32) editorActions.updateLayerTiming(layerId, now, layer.endTime, true);
+          return;
+        case 'trim-out':
+          if (editable && now > layer.startTime + 32) editorActions.updateLayerTiming(layerId, layer.startTime, now, true);
+          return;
+      }
+    },
+    [editorActions, handleToggleLayerVisibility, openLayerEffects],
+  );
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2414,6 +2604,89 @@ export function App() {
         return;
       }
 
+      // After Effects layer / keyframe shortcuts
+      const scene = activeProjectRef.current;
+      const selected = selectedLayerId ? scene?.layers.find((l) => l.id === selectedLayerId) : undefined;
+      const key = event.key.toLowerCase();
+      const layerShortcut = ((): LayerCommand | null => {
+        if (mod && event.shiftKey && key === 'd') return 'split';
+        if (mod && !event.shiftKey && key === 'd') return 'duplicate';
+        if (mod && event.shiftKey && key === 'c') return 'precompose';
+        if (mod && !event.shiftKey && key === 'l') return 'lock';
+        if (mod && (event.code === 'BracketRight' || event.code === 'BracketLeft')) {
+          const forward = event.code === 'BracketRight';
+          return event.shiftKey ? (forward ? 'front' : 'back') : forward ? 'forward' : 'backward';
+        }
+        if (!mod && event.code === 'BracketLeft') return event.altKey ? 'trim-in' : 'in-to-playhead';
+        if (!mod && event.code === 'BracketRight') return event.altKey ? 'trim-out' : 'out-to-playhead';
+        if (!mod && !event.altKey && (event.key === 'Delete' || event.key === 'Backspace')) return 'delete';
+        if (!mod && !event.altKey && !event.shiftKey && event.key === 'F3') return 'effect-controls';
+        return null;
+      })();
+      if (!mod && !event.altKey && event.shiftKey && event.key === 'F3') {
+        // Shift+F3: Graph Editor, as in After Effects (a panel beside Effect Controls).
+        event.preventDefault();
+        setShowLeftDock(true);
+        setLeftDockTab((tab) => (tab === 'graph' ? 'effects' : 'graph'));
+        setFocusedPanel('left');
+        return;
+      }
+      if (layerShortcut) {
+        event.preventDefault();
+        if (selected) runLayerCommand(layerShortcut, selected.id);
+        return;
+      }
+
+      if (!mod && !event.altKey && scene) {
+        // U / P / S / R / T / A reveal properties (Shift adds); with nothing selected U applies to every layer.
+        const reveal = ({ u: 'keyed', p: 'location', s: 'scale', r: 'rotation', t: 'opacity', a: 'pivot' } as const)[key as 'u'];
+        if (reveal) {
+          event.preventDefault();
+          const targets = selected ? [selected] : reveal === 'keyed' ? scene.layers : [];
+          setTwirl((prev) => {
+            const next = { ...prev };
+            // Like AE, U on many layers hides them all if any are open, else shows them all.
+            const anyOpen = !selected && targets.some((l) => prev[l.id] === 'keyed');
+            for (const l of targets) {
+              const view = anyOpen ? undefined : nextTwirlView(prev[l.id], reveal, event.shiftKey);
+              if (view) next[l.id] = view;
+              else delete next[l.id];
+            }
+            return next;
+          });
+          return;
+        }
+        if (key === 'j' || key === 'k') {
+          event.preventDefault();
+          const target = adjacentKeyTime(selected ? [selected] : scene.layers, scene.scene.totalTime, currentTimeRef.current, key === 'j' ? -1 : 1);
+          if (target !== undefined) {
+            setIsPlaying(false);
+            handleSeek(target);
+          }
+          return;
+        }
+        if ((key === 'i' || key === 'o') && selected) {
+          event.preventDefault();
+          setIsPlaying(false);
+          handleSeek(key === 'i' ? selected.startTime : selected.endTime);
+          return;
+        }
+      }
+      if (mod && !event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && scene?.layers.length) {
+        // Ctrl+Up/Down: select the layer above/below in the timeline (layers are drawn top = last).
+        event.preventDefault();
+        const idx = selected ? scene.layers.indexOf(selected) : -1;
+        const step = event.key === 'ArrowUp' ? 1 : -1;
+        const nextIdx = idx < 0 ? (step > 0 ? 0 : scene.layers.length - 1) : Math.max(0, Math.min(scene.layers.length - 1, idx + step));
+        setSelectedLayerId(scene.layers[nextIdx]!.id);
+        return;
+      }
+      if (event.key === 'PageUp' || event.key === 'PageDown') {
+        event.preventDefault();
+        handleStepFrame((event.key === 'PageUp' ? -1 : 1) * (event.shiftKey ? 10 : 1));
+        return;
+      }
+
       if (event.code === 'Space') {
         event.preventDefault();
         handleTogglePlay();
@@ -2458,6 +2731,9 @@ export function App() {
     handleJumpStart,
     handleJumpEnd,
     handleToggleMute,
+    handleSeek,
+    selectedLayerId,
+    runLayerCommand,
   ]);
 
   const mediaSummary = useMemo(() => {
@@ -2691,6 +2967,7 @@ export function App() {
                 selectedLayerId={selectedLayerId}
                 hiddenOverrides={hiddenOverrides}
                 activeTab={leftDockTab}
+                graphKeys={graphKeys}
                 focused={focusedPanel === 'left'}
                 editor={editorActions}
                 onFocusPanel={() => setFocusedPanel('left')}
@@ -2754,6 +3031,7 @@ export function App() {
             onToggleHud={() => setShowHud((prev) => !prev)}
             onCreateBlankProject={() => handleCreateBlankProject()}
             onSelectLayer={setSelectedLayerId}
+            onLayerContextMenu={openLayerMenu}
             onToggleCheckerboard={handleToggleCheckerboard}
             onOpenXmlFile={handleOpenXmlFile}
             onDropFiles={handleDropFiles}
@@ -2878,17 +3156,11 @@ export function App() {
             }))
           }
           onToggleVisibility={handleToggleLayerVisibility}
-          onOpenLayerEffects={(layerId) => {
-            setSelectedLayerId(layerId);
-            if (showLeftDock) {
-              setLeftDockTab('effects');
-              setFocusedPanel('left');
-            } else {
-              setShowRightDock(true);
-              setRightBottomTab('properties');
-              setFocusedPanel('right-bottom');
-            }
-          }}
+          onOpenLayerEffects={openLayerEffects}
+          twirl={twirl}
+          onTwirlChange={setLayerTwirl}
+          onLayerContextMenu={openLayerMenu}
+          onKeySelectionChange={setGraphKeys}
           editor={editorActions}
           getAudioWaveform={(uri, buckets) =>
             rendererRef.current?.getAudioWaveform(uri, buckets) ?? null
@@ -2912,6 +3184,26 @@ export function App() {
           onToggleMute={handleToggleMute}
           onSelectLayer={setSelectedLayerId}
         />
+
+        {layerMenu && (() => {
+          const menuLayer = activeProject?.layers.find((l) => l.id === layerMenu.layerId);
+          if (!menuLayer) return null;
+          return (
+            <ContextMenu
+              x={layerMenu.x}
+              y={layerMenu.y}
+              label={`${menuLayer.label || menuLayer.id} layer menu`}
+              onClose={closeLayerMenu}
+              entries={layerMenuEntries(menuLayer, {
+                timeMs: Math.round(currentTimeMs),
+                hidden: hiddenOverrides[menuLayer.id] ?? Boolean(menuLayer.hidden),
+                revealed: twirl[menuLayer.id] === 'keyed',
+                canPaste: Boolean(copiedEffect),
+                run: (command) => runLayerCommand(command, menuLayer.id),
+              })}
+            />
+          );
+        })()}
 
         {/* Media Relinker Modal */}
         <MediaRelinkModal
@@ -3054,8 +3346,84 @@ export function App() {
                       <span className="wm-kv-val wm-mono">M</span>
                     </div>
                     <div className="wm-kv-row">
-                      <span className="wm-kv-key">Nudge selected keyframe</span>
-                      <span className="wm-kv-val wm-mono">Left / Right in Keyframes</span>
+                      <span className="wm-kv-key">Select keyframes: click, Shift/Ctrl+click, drag a box, click a property name</span>
+                      <span className="wm-kv-val wm-mono">Property rows</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Nudge selected keyframes (Shift: 10 frames)</span>
+                      <span className="wm-kv-val wm-mono">Alt+Left / Alt+Right</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Easy Ease / Ease In / Ease Out</span>
+                      <span className="wm-kv-val wm-mono">F9 / Shift+F9 / Ctrl+Shift+F9</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Graph panel: easing curve + presets for the selected keys</span>
+                      <span className="wm-kv-val wm-mono">Shift+F3</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Toggle Hold keyframe · Copy / Paste keys at playhead</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+Alt+H · Ctrl+C / Ctrl+V</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Step 1 / 10 frames (After Effects)</span>
+                      <span className="wm-kv-val wm-mono">PgUp / PgDn (+Shift)</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Previous / next keyframe</span>
+                      <span className="wm-kv-val wm-mono">J / K</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Go to layer In / Out point</span>
+                      <span className="wm-kv-val wm-mono">I / O</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Reveal animated properties (no selection: all layers)</span>
+                      <span className="wm-kv-val wm-mono">U</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Show Position / Scale / Rotation / Opacity / Anchor (Shift adds)</span>
+                      <span className="wm-kv-val wm-mono">P / S / R / T / A</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Duplicate / Split layer</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+D / Ctrl+Shift+D</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Delete layer</span>
+                      <span className="wm-kv-val wm-mono">Delete</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Pre-compose</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+Shift+C</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Lock / unlock layer</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+L</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Layer forward / backward (Shift: front / back)</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+] / Ctrl+[</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Move In / Out point to playhead</span>
+                      <span className="wm-kv-val wm-mono">[ / ]</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Trim In / Out point to playhead</span>
+                      <span className="wm-kv-val wm-mono">Alt+[ / Alt+]</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Select layer above / below</span>
+                      <span className="wm-kv-val wm-mono">Ctrl+Up / Ctrl+Down</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Effect Controls</span>
+                      <span className="wm-kv-val wm-mono">F3</span>
+                    </div>
+                    <div className="wm-kv-row">
+                      <span className="wm-kv-key">Layer menu</span>
+                      <span className="wm-kv-val wm-mono">Right-click layer (timeline or comp)</span>
                     </div>
                   </div>
                 </div>

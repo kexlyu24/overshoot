@@ -5,6 +5,7 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
@@ -63,6 +64,8 @@ export interface ViewportStageProps {
   selectedLayerState?: LayerRenderState | null;
   editor?: ProjectEditorActions;
   onSelectLayer?: (layerId: string | null) => void;
+  /** Right-click on the comp: the layer under the pointer, else the selected one. */
+  onLayerContextMenu?: (layerId: string, clientX: number, clientY: number) => void;
   showGizmo?: boolean;
   showHud?: boolean;
   effectCount?: number;
@@ -293,6 +296,7 @@ export function ViewportStage({
   selectedLayerState,
   editor,
   onSelectLayer,
+  onLayerContextMenu,
   showGizmo: controlledShowGizmo,
   showHud: controlledShowHud,
   effectCount = 282,
@@ -716,12 +720,12 @@ export function ViewportStage({
     }
   };
 
-  const handleStageBackgroundPointerDown = (event: ReactPointerEvent<SVGRectElement>) => {
-    if (!onSelectLayer || !project || isRecording || event.button !== 0) return;
-    const pt = clientToScene(event.clientX, event.clientY);
-    if (!pt) return;
+  /** Top-most active, unlocked, renderable layer under the pointer. */
+  const pickLayerAt = (clientX: number, clientY: number): string | null => {
+    if (!project) return null;
+    const pt = clientToScene(clientX, clientY);
+    if (!pt) return null;
 
-    // Pick top-most active, unlocked, renderable layer under the cursor
     for (let i = project.layers.length - 1; i >= 0; i--) {
       const layer = project.layers[i];
       if (!layer) continue;
@@ -741,12 +745,24 @@ export function ViewportStage({
         localPt.y >= bounds.top &&
         localPt.y <= bounds.bottom
       ) {
-        onSelectLayer(layer.id);
-        return;
+        return layer.id;
       }
     }
+    return null;
+  };
 
-    onSelectLayer(null);
+  const handleStageBackgroundPointerDown = (event: ReactPointerEvent<SVGRectElement>) => {
+    if (!onSelectLayer || !project || isRecording || event.button !== 0) return;
+    onSelectLayer(pickLayerAt(event.clientX, event.clientY));
+  };
+
+  const handleStageContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!onLayerContextMenu || !project || isRecording) return;
+    event.preventDefault();
+    const layerId = pickLayerAt(event.clientX, event.clientY) ?? selectedLayerId;
+    if (!layerId) return;
+    onSelectLayer?.(layerId);
+    onLayerContextMenu(layerId, event.clientX, event.clientY);
   };
 
   const missingCount = stats?.missingEffects.length ?? 0;
@@ -891,8 +907,8 @@ export function ViewportStage({
               100%
             </button>
           </div>
-          <span className="wm-viewport-info wm-mono">
-            {project ? `${displayDimensions.scalePct}% · Full` : '—'}
+          <span className="wm-viewport-info wm-mono" title="Auto resolution: the preview renders at the size it is shown (exports always use the full composition size)">
+            {project ? `${displayDimensions.scalePct}% · Auto` : '—'}
           </span>
           {isRecording && (
             <span className="wm-rec-badge wm-mono">
@@ -1115,6 +1131,7 @@ export function ViewportStage({
         <div className="wm-canvas-center-pad">
           <div
             className="wm-canvas-stage-wrap"
+            onContextMenu={handleStageContextMenu}
             style={{
               width: `${displayDimensions.width}px`,
               height: `${displayDimensions.height}px`,

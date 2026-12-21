@@ -449,6 +449,10 @@ export function ExportPanel({
 
     const mimeType = pickSupportedWebmMime();
     const chunks: BlobPart[] = [];
+    // The live preview renders at the on-screen size; record at the composition size.
+    const recordDims = resolveProjectBaseDimensions(project.scene);
+    const recordOptions = { width: recordDims.width, height: recordDims.height, suppressCheckerboard: true };
+    renderer.renderFrame(currentTimeMs, recordOptions);
     const stream = canvas.captureStream(fps);
     streamRef.current = stream;
 
@@ -503,13 +507,13 @@ export function ExportPanel({
 
     const startWallMs = performance.now();
     onSeek(0);
-    renderer.renderFrame(0, { suppressCheckerboard: true });
+    renderer.renderFrame(0, recordOptions);
     recorder.start(250);
 
     const step = (now: number) => {
       if (cancelledRef.current) return;
       const elapsed = Math.min(totalTime, Math.max(0, now - startWallMs));
-      renderer.renderFrame(elapsed, { suppressCheckerboard: true });
+      renderer.renderFrame(elapsed, recordOptions);
       setRecordTimeMs(Math.round(elapsed));
       setProgress(Math.min(100, (elapsed / totalTime) * 100));
 

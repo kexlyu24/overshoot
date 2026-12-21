@@ -44,7 +44,7 @@ overshoot/
 │           ├── App.tsx           # Orkestrasi state proyek, playback, undo/redo, isolasi & import
 │           ├── effects-catalog.json # Katalog runtime 315 efek & 20 live shapes
 │           ├── components/       # HomeScreen, AeTopChrome, AeLeftDock, AeRightDock, ViewportStage,
-│           │                     # PanelSplitter, TimelineBar, TimelineKeyframeLane, LayerInspector,
+│           │                     # PanelSplitter, TimelineBar, TimelinePropertyRow, LayerInspector,
 │           │                     # AddEffectModal, CurveEditorModal, ExportPanel, ProjectLinkModal,
 │           │                     # ProjectLibraryModal, MediaRelinkModal, SceneSettingsModal
 │           ├── import/           # projectLink.ts, projectPackage.ts (fflate), qrScanner.ts (jsqr)

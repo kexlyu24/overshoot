@@ -324,8 +324,20 @@ export function MediaRelinkModal({
                 const height = row.asset?.height && row.asset.height > 1 ? row.asset.height : row.meta?.height;
                 const dimLabel = width && height ? `${width}×${height}` : null;
 
+                const src = row.status === 'linked' ? row.asset?.objectUrl : undefined;
+
                 return (
                   <div key={row.uri} className="wm-media-row">
+                    <div className="wm-media-thumb" title={row.displayName}>
+                      {src && row.kind === 'image' ? (
+                        <img src={src} alt={row.displayName} loading="lazy" />
+                      ) : src && row.kind === 'video' ? (
+                        // #t=0.1: show a decoded frame instead of a black first frame.
+                        <video src={`${src}#t=0.1`} muted preload="metadata" aria-label={row.displayName} />
+                      ) : (
+                        <span className="wm-media-thumb-empty">{row.kind === 'audio' ? '♪' : row.status}</span>
+                      )}
+                    </div>
                     <div className="wm-media-info">
                       <div className="wm-media-top">
                         <span className={`wm-status-badge status-${row.status}`}>{row.status}</span>

@@ -11,7 +11,7 @@ import type {
   Vec2,
   Vec3,
 } from '@web-motion/am-core';
-import type { KeyframeChannel, TimelineKeyEdit } from './timelineKeyframes.js';
+import type { KeyBatchEdit, KeyframeChannel, KeyRef, TimelineKeyEdit } from './timelineKeyframes.js';
 
 export type NewLayerPreset = 'rect' | 'circle' | 'text' | 'nullobj' | 'camera';
 
@@ -125,6 +125,8 @@ export interface ProjectEditorActions {
 
   // Keyframe navigation & curve editor
   editTimelineKey: (layer: AmLayer, channel: KeyframeChannel, edit: TimelineKeyEdit) => boolean;
+  /** One After Effects keyframe command on many selected keys, as one undo step. Returns the new selection, or null if nothing changed. */
+  editTimelineKeys: (refs: readonly KeyRef[], edit: KeyBatchEdit) => KeyRef[] | null;
   openCurveEditor: (target: CurveEditorTarget) => void;
   deleteKeyframe: (
     layerId: string,

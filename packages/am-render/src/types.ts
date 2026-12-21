@@ -153,7 +153,10 @@ export interface AmSceneRendererOptions {
 }
 
 export interface RenderFrameOptions {
-  /** Optional output framebuffer width in pixels (defaults to `project.scene.width`). */
+  /**
+   * Optional output framebuffer width in pixels. Defaults to `project.scene.width`, shrunk to fit
+   * the size set with `setViewportSize()` (keeping the scene aspect).
+   */
   width?: number;
   /** Optional output framebuffer height in pixels (defaults to `project.scene.height`). */
   height?: number;
@@ -204,6 +207,12 @@ export interface AmSceneRenderer {
   /** Shows an already-rendered frame (e.g. from a RAM preview cache) on the canvas, scaled to fill it. */
   presentImage(image: ImageBitmap): void;
   resize(width: number, height: number): void;
+  /**
+   * Device-pixel size the canvas is shown at. Renders without an explicit width/height are drawn
+   * no larger than this (never above the scene size), like After Effects' Auto resolution.
+   * Pass `null` to always render at the scene size.
+   */
+  setViewportSize(size: { width: number; height: number } | null): void;
   clear(bgcolor?: string): void;
   dispose(): void;
 }
