@@ -903,6 +903,16 @@ export function App() {
           renderer.setCheckerboard(checkerboard);
           renderer.setAudioMuted(muted);
           renderer.clear(parsed.scene.bgcolor);
+          // Avoid a full-composition render while the viewport effect catches up.
+          // Large portrait projects can otherwise render at their full scene size
+          // once here and then immediately render again at the on-screen size.
+          const canvas = canvasRef.current;
+          if (!isRecordingRef.current && canvas) {
+            const dpr = window.devicePixelRatio || 1;
+            const width = Math.round(canvas.clientWidth * dpr);
+            const height = Math.round(canvas.clientHeight * dpr);
+            if (width > 0 && height > 0) renderer.setViewportSize({ width, height });
+          }
           const initialStats = renderer.renderFrame(0);
           const initialStates = renderer.getLayerStates(0);
           renderer.syncAudio(0, false, playbackRateRef.current);

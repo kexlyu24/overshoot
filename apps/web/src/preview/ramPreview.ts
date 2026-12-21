@@ -35,17 +35,26 @@ export const DEFAULT_RAM_PREVIEW_SETTINGS: RamPreviewSettings = {
   budgetMb: 1024,
   diskEnabled: true,
   diskBudgetGb: 5,
-  idleCache: true,
+  // Rendering the entire composition in the background can keep the GPU busy
+  // immediately after a project opens. Keep this opt-in so opening a project
+  // only renders the frame the editor needs until the user enables it.
+  idleCache: false,
 };
 
-const SETTINGS_STORAGE_KEY = 'overshoot:ram-preview:v1';
+const SETTINGS_STORAGE_KEY = 'overshoot:ram-preview:v2';
+const LEGACY_SETTINGS_STORAGE_KEY = 'overshoot:ram-preview:v1';
 
 export function loadRamPreviewSettings(): RamPreviewSettings {
   const d = DEFAULT_RAM_PREVIEW_SETTINGS;
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY) ?? 'null') as
+    const currentRaw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const legacyRaw = currentRaw === null ? window.localStorage.getItem(LEGACY_SETTINGS_STORAGE_KEY) : null;
+    const parsed = JSON.parse((currentRaw ?? legacyRaw) ?? 'null') as
       | (Partial<RamPreviewSettings> & { cacheBeforePlayback?: boolean })
       | null;
+    // v1 enabled idle caching by default. Treat that stored value as a legacy
+    // default so existing users get the safer behavior after upgrading.
+    const isLegacySettings = currentRaw === null && legacyRaw !== null;
     // `cacheBeforePlayback` is the older name of the same on/off switch.
     const cacheOnPlay = parsed?.cacheOnPlay ?? parsed?.cacheBeforePlayback;
     return {
@@ -59,7 +68,11 @@ export function loadRamPreviewSettings(): RamPreviewSettings {
       diskBudgetGb: DISK_CACHE_BUDGET_OPTIONS_GB.includes(parsed?.diskBudgetGb as 5)
         ? (parsed!.diskBudgetGb as number)
         : d.diskBudgetGb,
-      idleCache: typeof parsed?.idleCache === 'boolean' ? parsed.idleCache : d.idleCache,
+      idleCache: isLegacySettings
+        ? false
+        : typeof parsed?.idleCache === 'boolean'
+          ? parsed.idleCache
+          : d.idleCache,
     };
   } catch {
     return d;

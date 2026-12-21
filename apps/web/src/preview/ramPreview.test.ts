@@ -94,14 +94,24 @@ describe('RamPreviewStore', () => {
 
 describe('loadRamPreviewSettings', () => {
   it('keeps the RAM Preview switch saved under its older name', () => {
-    const saved = (json: unknown) => {
-      (globalThis as { window?: unknown }).window = { localStorage: { getItem: () => JSON.stringify(json) } };
-      return loadRamPreviewSettings().cacheOnPlay;
+    const saved = (json: unknown, legacy = false) => {
+      (globalThis as { window?: unknown }).window = {
+        localStorage: {
+          getItem: (key: string) => (legacy ? (key.endsWith('v1') ? JSON.stringify(json) : null) : JSON.stringify(json)),
+        },
+      };
+      const settings = loadRamPreviewSettings();
+      return { cacheOnPlay: settings.cacheOnPlay, idleCache: settings.idleCache };
     };
     try {
-      expect(saved({ cacheBeforePlayback: false })).toBe(false);
-      expect(saved({ cacheOnPlay: false, cacheBeforePlayback: true })).toBe(false);
-      expect(saved({})).toBe(true);
+      expect(saved({ cacheBeforePlayback: false })).toEqual({ cacheOnPlay: false, idleCache: false });
+      expect(saved({ cacheOnPlay: false, cacheBeforePlayback: true })).toEqual({
+        cacheOnPlay: false,
+        idleCache: false,
+      });
+      expect(saved({})).toEqual({ cacheOnPlay: true, idleCache: false });
+      expect(saved({ idleCache: true })).toEqual({ cacheOnPlay: true, idleCache: true });
+      expect(saved({ idleCache: true }, true)).toEqual({ cacheOnPlay: true, idleCache: false });
     } finally {
       delete (globalThis as { window?: unknown }).window;
     }
