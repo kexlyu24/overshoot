@@ -48,7 +48,7 @@ Dokumen ini mencatat status pengerjaan seluruh fase pengembangan **Overshoot** (
 - Media Relink Modal + drag-and-drop + synthetic placeholder generator.
 
 ### Fase 6 — After Effects Workspace Redesign & Home Screen ✅
-- Redesign penuh antarmuka bertema **Adobe After Effects** (`AeTopChrome`, `AeLeftDock`, `AeRightDock`, `ViewportStage`, `TimelineBar`, `TimelineKeyframeLane`, `CurveEditorModal`, `AddEffectModal`, `SceneSettingsModal`).
+- Redesign penuh antarmuka bertema **Adobe After Effects** (`AeTopChrome`, `AeLeftDock`, `AeRightDock`, `ViewportStage`, `TimelineBar`, `TimelinePropertyRow`, `CurveEditorModal`, `AddEffectModal`, `SceneSettingsModal`).
 - **Home Screen** khusus sebagai halaman masuk dengan Recent Projects (IndexedDB), preset komposisi cepat (9:16, 16:9, 1:1), Open File, Open Link/QR, dan pengelola font.
 - Workspace presets (`Standard`, `Effects`, `Compact`) dan **PanelSplitter** horizontal/vertikal interaktif dengan persistensi `localStorage` dan reset klik-ganda.
 

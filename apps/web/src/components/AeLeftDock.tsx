@@ -13,9 +13,11 @@ import {
   SearchIcon,
 } from './AeIcons.js';
 import { LayerInspector } from './LayerInspector.js';
+import { GraphEditorPanel } from './GraphEditorPanel.js';
+import type { KeyRef } from '../timelineKeyframes.js';
 import { ASSET_DRAG_TYPE } from '../import/dropFiles.js';
 
-export type LeftDockTab = 'project' | 'effects';
+export type LeftDockTab = 'project' | 'effects' | 'graph';
 
 export interface AeLeftDockProps {
   rootProject: AmProject | null;
@@ -28,6 +30,8 @@ export interface AeLeftDockProps {
   selectedLayerId: string | null;
   hiddenOverrides: Record<string, boolean>;
   activeTab: LeftDockTab;
+  /** Keyframes selected in the timeline; the Graph tab edits their curve. */
+  graphKeys: KeyRef[];
   focused: boolean;
   editor: ProjectEditorActions;
   onFocusPanel: () => void;
@@ -63,6 +67,7 @@ export function AeLeftDock({
   selectedLayerId,
   hiddenOverrides,
   activeTab,
+  graphKeys,
   focused,
   editor,
   onFocusPanel,
@@ -151,6 +156,18 @@ export function AeLeftDock({
                 {effectCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'graph'}
+            className={`ae-panel-tab ${activeTab === 'graph' ? 'is-active' : ''}`}
+            style={{ flexShrink: 0 }}
+            title="Graph Editor: animation curves of the selected layer (Shift+F3)"
+            onClick={() => onTabChange('graph')}
+          >
+            <span className="ae-panel-tab-label">Graph</span>
           </button>
         </div>
       </div>
@@ -366,6 +383,12 @@ export function AeLeftDock({
               </span>
             </div>
           </>
+        ) : activeTab === 'graph' ? (
+          <GraphEditorPanel
+            project={activeProject}
+            selection={graphKeys}
+            editor={editor}
+          />
         ) : (
           <LayerInspector
             project={activeProject}

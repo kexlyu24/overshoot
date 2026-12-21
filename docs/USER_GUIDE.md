@@ -140,3 +140,26 @@ Klik tombol **Export** di pojok kanan atas untuk membuka panel Export:
 | `Ctrl + Z` / `Cmd + Z` | Undo |
 | `Ctrl + Shift + Z` atau `Ctrl + Y` | Redo |
 | `Escape` | Tutup modal aktif (Curve Editor, Add Effect, Scene Settings, Export, Link Modal, Relink, Library) |
+| `PageUp` / `PageDown` (+`Shift`) | Mundur / maju 1 (10) frame, seperti After Effects |
+| `J` / `K` | Keyframe sebelum / sesudah (layer terpilih; tanpa seleksi: semua layer) |
+| `I` / `O` | Ke titik In / Out layer terpilih |
+| `U` | Tampilkan properti yang dianimasikan (tanpa seleksi: semua layer); tekan lagi untuk menutup |
+| `P` / `S` / `R` / `T` / `A` | Tampilkan hanya Position / Scale / Rotation / Opacity / Anchor (Pivot); `Shift` menambah |
+| `Ctrl + D` / `Ctrl + Shift + D` | Duplicate / Split layer di playhead |
+| `Delete` / `Backspace` | Hapus layer terpilih (di keyframe yang fokus: hapus keyframe) |
+| `Ctrl + Shift + C` | Pre-compose |
+| `Ctrl + L` | Lock / unlock layer |
+| `Ctrl + ]` / `Ctrl + [` (+`Shift`) | Layer maju / mundur satu (ke paling depan / belakang) |
+| `[` / `]` | Geser layer sehingga titik In / Out ada di playhead |
+| `Alt + [` / `Alt + ]` | Trim titik In / Out ke playhead |
+| `Ctrl + ↑` / `Ctrl + ↓` | Pilih layer di atas / bawah |
+| `F3` | Effect Controls layer terpilih |
+| Klik kanan layer | Menu layer (timeline atau komposisi) |
+| Klik / `Shift`+klik / drag kotak di baris properti | Pilih keyframe (klik nama properti: semua key-nya) |
+| Drag key terpilih / `Alt + ←/→` (+`Shift`) | Geser semua key terpilih 1 (10) frame |
+| `F9` / `Shift + F9` / `Ctrl + Shift + F9` | Easy Ease / Easy Ease In / Easy Ease Out pada key terpilih |
+| `Ctrl + Alt + H` | Toggle Hold keyframe |
+| `Ctrl + C` / `Ctrl + V` | Salin key terpilih / tempel di playhead (layer terpilih) |
+| `Delete` (saat ada key terpilih) | Hapus key terpilih |
+| Klik kanan key | Menu Keyframe Interpolation (Linear, Easy Ease, Hold, Copy/Paste, Delete) |
+| `Shift + F3` / tab *Graph* (sebelah Effect Controls) | Panel easing: pilih key di timeline, lalu klik preset atau atur 2 handle kurva dan klik *Apply* |

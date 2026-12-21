@@ -7,7 +7,7 @@ related_targets: []
 
 # Surface Brief — Overshoot Home Screen & After Effects Workspace
 
-- **Scope:** Full web application shell (`apps/web/src/App.tsx`, `HomeScreen.tsx`, `AeMenuBar.tsx`, `AeLeftDock.tsx`, `AeRightDock.tsx`, `ViewportStage.tsx`, `LayerInspector.tsx`, `TimelineBar.tsx`, `TimelineKeyframeLane.tsx`, and stylesheets).
+- **Scope:** Full web application shell (`apps/web/src/App.tsx`, `HomeScreen.tsx`, `AeMenuBar.tsx`, `AeLeftDock.tsx`, `AeRightDock.tsx`, `ViewportStage.tsx`, `LayerInspector.tsx`, `TimelineBar.tsx`, `TimelinePropertyRow.tsx`, and stylesheets).
 - **Visitor Mode:** Operate (pro desktop motion-graphics & compositing workspace).
 - **Audience & Job:** AMV, TikTok, and motion-graphics editors opening Alight Motion `.xml` projects or creating new compositions, editing layers/keyframes/315 effects, relinking local media, and exporting H.264 MP4/WebM/PNG/XML.
 - **Memorable Moment:** Opening Overshoot feels immediately like sitting down at After Effects — an instant dark matte Home Screen with Recent Projects and composition presets that snaps with zero WebGL reload straight into a razor-sharp multi-panel AE workspace where all 315 Alight Motion effects live inside a live searchable `Effects & Presets` tree.

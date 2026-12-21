@@ -409,6 +409,16 @@ function computeLayerBoundsFromShapeProps(layer: AmLayer, t: number): Rect {
   return { left: -100, top: -100, right: 100, bottom: 100 };
 }
 
+/**
+ * Alight Motion strokes a shape's outline after the layer transform, so `<path-stroke>` and
+ * centered-border widths are comp pixels and do not grow with layer/camera scale. Shapes are
+ * rasterized in layer units here, so divide by the transform's scale (NanoVG's average scale).
+ */
+function compPxToLayerUnits(px: number, scale: Vec2): number {
+  const s = (Math.abs(scale.x) + Math.abs(scale.y)) / 2;
+  return px / Math.max(s, 1e-3);
+}
+
 function isSimpleRectShape(layer: AmLayer): boolean {
   const s = layer.shapeType ?? '';
   return (
@@ -476,6 +486,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
   private maxTextureSize: number;
   private visibilityOverrides = new Map<string, boolean>();
   private lastRenderedTimeMs = 0;
+  private viewportSize: { width: number; height: number } | null = null;
   private contentRevision = 0;
   private resourceRevision = 0;
   private presentTexture: WebGLTexture | null = null;
@@ -691,6 +702,13 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       this.canvas.height = h;
     }
     this.gl.viewport(0, 0, w, h);
+  }
+
+  setViewportSize(size: { width: number; height: number } | null): void {
+    this.viewportSize =
+      size && Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0
+        ? { width: size.width, height: size.height }
+        : null;
   }
 
   clear(bgcolor = '#ff000000'): void {
@@ -1056,14 +1074,16 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
     const sceneW = Math.max(1, Math.min(this.maxTextureSize, Math.round(project.scene.width)));
     const sceneH = Math.max(1, Math.min(this.maxTextureSize, Math.round(project.scene.height)));
-    const requestedW =
-      options?.width !== undefined && Number.isFinite(options.width) && options.width > 0
-        ? options.width
-        : sceneW;
-    const requestedH =
-      options?.height !== undefined && Number.isFinite(options.height) && options.height > 0
-        ? options.height
-        : sceneH;
+    const explicitW = options?.width !== undefined && Number.isFinite(options.width) && options.width > 0;
+    const explicitH = options?.height !== undefined && Number.isFinite(options.height) && options.height > 0;
+    // Pixels nobody can see cost the most: fit a default render to the on-screen size.
+    const shown = this.viewportSize
+      ? Math.min(1, this.viewportSize.width / sceneW, this.viewportSize.height / sceneH)
+      : 1;
+    // At ~100% (canvas border, rounding) render full size rather than resampling by a pixel or two.
+    const fit = shown > 0.98 ? 1 : shown;
+    const requestedW = explicitW ? options!.width! : Math.max(1, Math.ceil(sceneW * fit));
+    const requestedH = explicitH ? options!.height! : Math.max(1, Math.ceil(sceneH * fit));
     const renderW = Math.max(1, Math.min(this.maxTextureSize, Math.round(requestedW)));
     const renderH = Math.max(1, Math.min(this.maxTextureSize, Math.round(requestedH)));
     if (this.canvas.width !== renderW || this.canvas.height !== renderH) {
@@ -1831,7 +1851,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
 
     const centeredBorder: CenteredBorderOptions = {
       color: border.color,
-      size: border.size,
+      size: compPxToLayerUnits(border.size, transform.scale),
       alpha: border.alpha,
     };
 
@@ -2227,7 +2247,9 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
       : layer.stroke
         ? evaluateKeyable(layer.stroke.color, t)
         : undefined;
-    const strokeWidth = layer.stroke ? evaluateKeyable(layer.stroke.size, t) : undefined;
+    const strokeWidth = layer.stroke
+      ? compPxToLayerUnits(evaluateKeyable(layer.stroke.size, t), transform.scale)
+      : undefined;
 
     // Fast GPU gradient quad for plain `.rect` without stroke/progress
     if (
@@ -2271,7 +2293,7 @@ export class WebGL2SceneRenderer implements AmSceneRenderer {
         ));
 
     const cacheKey = isStaticShape
-      ? `shp:${layer.id}:${layer.fillType ?? 'color'}:${Math.round(resScale * 10)}`
+      ? `shp:${layer.id}:${layer.fillType ?? 'color'}:${Math.round(resScale * 10)}:${layer.stroke?.enabled && strokeWidth ? strokeWidth.toFixed(3) : ''}`
       : undefined;
 
     const tex = this.shapeRasterizer.rasterizeToTexture(

@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -10,8 +11,10 @@ import {
   type PointerEvent,
 } from 'react';
 import { frameNumberFromTime, type AmLayer, type AmProject } from '@web-motion/am-core';
-import { keyTimeMs, layerKeyframeTracks, TIME_EPSILON_MS, type LayerKeyframeTracks } from '../timelineKeyframes.js';
-import { TimelineKeyframeLane } from './TimelineKeyframeLane.js';
+import { layerKeyframeTracks, twirlChannels, type LayerKeyframeTracks, type TwirlView } from '../timelineKeyframes.js';
+import { TimelinePropertyRow } from './TimelinePropertyRow.js';
+import { useKeyframeSelection } from './useKeyframeSelection.js';
+import type { KeyRef } from '../timelineKeyframes.js';
 import { PanelSplitter } from './PanelSplitter.js';
 import { ASSET_DRAG_TYPE } from '../import/dropFiles.js';
 import type { NewLayerPreset, ProjectEditorActions } from '../editorTypes.js';
@@ -76,6 +79,13 @@ export interface TimelineBarProps {
   onDropFiles?: (files: File[], timeMs: number) => void;
   /** A Project panel asset dropped on the timeline, with the time under the pointer. */
   onDropAsset?: (uri: string, timeMs: number) => void;
+  /** Twirled-down layers and which property rows they show. */
+  twirl?: Readonly<Record<string, TwirlView>>;
+  onTwirlChange?: (layerId: string, view: TwirlView | undefined) => void;
+  /** Every selected keyframe (feeds the Graph panel). */
+  onKeySelectionChange?: (refs: KeyRef[]) => void;
+  /** Right-click on a layer row or clip. */
+  onLayerContextMenu?: (layerId: string, clientX: number, clientY: number) => void;
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2] as const;
@@ -347,10 +357,12 @@ export function TimelineBar({
   diskCachedRanges,
   onDropFiles,
   onDropAsset,
+  twirl = {},
+  onTwirlChange,
+  onLayerContextMenu,
+  onKeySelectionChange,
 }: TimelineBarProps) {
   const [timelineZoom, setTimelineZoom] = useState<number>(1);
-  const [keysOpen, setKeysOpen] = useState(false);
-  const [pickedChannel, setPickedChannel] = useState<{ layerId: string; id: string } | null>(null);
   const [addMenuPos, setAddMenuPos] = useState<{ left: number; bottom: number } | null>(null);
   const [dragVisual, setDragVisual] = useState<ClipDragVisual | null>(null);
 
@@ -367,6 +379,8 @@ export function TimelineBar({
   const totalFrames = totalTime > 0 ? Math.max(0, frameNumberFromTime(totalTime, fphs)) : 0;
   const currentFrame =
     totalTime > 0 ? Math.min(totalFrames, Math.max(0, frameNumberFromTime(currentTimeMs, fphs))) : 0;
+
+  const keySelection = useKeyframeSelection({ project, editor, currentTimeMs, totalTime, fphs, selectedLayerId, onSelectionChange: onKeySelectionChange });
 
   const reversedLayers = useMemo(() => {
     if (!project) return [];
@@ -410,9 +424,6 @@ export function TimelineBar({
     };
   }, [totalTime]);
 
-  const tracks = selectedLayer && totalTime > 0 ? tracksFor(selectedLayer) : undefined;
-  const pickedId = pickedChannel?.layerId === selectedLayerId ? pickedChannel?.id : undefined;
-  const channel = tracks?.channels.find(ch => ch.id === pickedId) ?? tracks?.channels[0];
 
   const waveformsByLayerId = useMemo(() => {
     void waveformRevision;
@@ -900,22 +911,19 @@ export function TimelineBar({
 
                 <button
                   type="button"
-                  className={`wm-tl-tool-btn ${keysOpen && selectedLayer ? 'is-accent' : ''}`}
-                  disabled={!tracks}
-                  aria-expanded={Boolean(keysOpen && tracks)}
-                  title="Show or hide the selected layer’s keyframe editor"
-                  onKeyDown={e => { if (e.key === ' ') e.stopPropagation(); }}
+                  className={`wm-tl-tool-btn ${selectedLayer && twirl[selectedLayer.id] === 'keyed' ? 'is-accent' : ''}`}
+                  disabled={!selectedLayer || !onTwirlChange || totalTime <= 0}
+                  aria-expanded={Boolean(selectedLayer && twirl[selectedLayer.id] === 'keyed')}
+                  title="Reveal the selected layer’s animated properties (U)"
                   onClick={() => {
-                    if (!keysOpen && selectedLayer && tracks && channel) {
-                      if (isPlaying) onTogglePlay();
-                      setPickedChannel({ layerId: selectedLayer.id, id: pickedId ?? tracks.markers[0]?.channelId ?? channel.id });
-                    }
-                    setKeysOpen(!keysOpen);
+                    if (!selectedLayer) return;
+                    onTwirlChange?.(selectedLayer.id, twirl[selectedLayer.id] === 'keyed' ? undefined : 'keyed');
                   }}
                 >
                   <KeyframeIcon size={11} />
                   <span>Keyframes</span>
                 </button>
+
 
                 <button
                   type="button"
@@ -1213,24 +1221,9 @@ export function TimelineBar({
               </div>
             </div>
 
-            {keysOpen && editor && selectedLayer && tracks && channel && (
-              <TimelineKeyframeLane
-                key={selectedLayer.id}
-                layer={selectedLayer}
-                channels={tracks.channels}
-                channel={channel}
-                editor={editor}
-                currentTimeMs={currentTimeMs}
-                totalTime={totalTime}
-                fphs={fphs}
-                zoom={timelineZoom}
-                onChannelChange={id => setPickedChannel({ layerId: selectedLayer.id, id })}
-                onSeek={onSeekKeyframe}
-              />
-            )}
 
             {/* Multi-Track Layer Clip Bars */}
-            <div className="wm-tracks-wrap">
+            <div className="wm-tracks-wrap" onPointerDown={keySelection.onLanesPointerDown}>
               {reversedLayers.map((layer, idx) => {
                 const startPct = totalTime > 0 ? Math.max(0, Math.min(100, (layer.startTime / totalTime) * 100)) : 0;
                 const endPct = totalTime > 0 ? Math.max(startPct, Math.min(100, (layer.endTime / totalTime) * 100)) : 0;
@@ -1241,20 +1234,45 @@ export function TimelineBar({
                 const editable = Boolean(editor && !locked);
                 const isDraggingThis = dragVisual?.layerId === layer.id;
                 const displayName = layer.label || `#${layer.id}`;
-                const layerTracks = totalTime > 0 ? tracksFor(layer) : undefined;
+                const view = totalTime > 0 ? twirl[layer.id] : undefined;
+                const propChannels = view ? twirlChannels(tracksFor(layer).channels, view) : [];
+                const openMenu = (e: ReactMouseEvent) => {
+                  if (!onLayerContextMenu) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSelectLayer(layer.id);
+                  onLayerContextMenu(layer.id, e.clientX, e.clientY);
+                };
                 const audioWaveform =
                   layer.tag === 'audio' ? waveformsByLayerId.get(layer.id) : undefined;
 
                 return (
+                  <Fragment key={`${layer.id}-${idx}`}>
                   <div
-                    key={`${layer.id}-${idx}`}
                     className={`wm-track-row ${selected ? 'is-selected' : ''} ${hidden ? 'is-hidden' : ''}`}
+                    onContextMenu={openMenu}
                   >
                     <div
                       className="wm-track-label"
                       onClick={() => onSelectLayer(layer.id)}
                       title={`${displayName} (${layer.tag})${locked ? ' · Locked' : ''}`}
                     >
+                      {onTwirlChange && (
+                        <button
+                          type="button"
+                          className={`ae-tl-twirl ${view ? 'is-open' : ''}`}
+                          title={view ? 'Collapse properties' : 'Show properties'}
+                          aria-label={view ? `Collapse ${displayName}` : `Expand ${displayName}`}
+                          aria-expanded={Boolean(view)}
+                          disabled={totalTime <= 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onTwirlChange(layer.id, view ? undefined : 'all');
+                          }}
+                        >
+                          <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2 1l4 3-4 3z" fill="currentColor" /></svg>
+                        </button>
+                      )}
                       {onToggleVisibility && (
                         <button
                           type="button"
@@ -1425,48 +1443,30 @@ export function TimelineBar({
                           </>
                         )}
 
-                        {/* Keyframe Diamonds Inside Clip Bar */}
-                        {layerTracks?.markers.map((kf, kIdx) => {
-                          const atPlayhead = Math.abs(currentTimeMs - kf.sceneTimeMs) <= TIME_EPSILON_MS;
-                          return (
-                            <button
-                              key={`${layer.id}-kf-${kf.sceneTimeMs}-${kIdx}`}
-                              type="button"
-                              className="wm-kf-diamond-btn"
-                              style={{ left: `${kf.pctInClip}%` }}
-                              title={`Keyframe · ${formatSmpte(kf.sceneTimeMs, fps)} (${Number(kf.sceneTimeMs.toFixed(2))} ms)${
-                                kf.count > 1 ? ` · ${kf.count} keys` : ''
-                              }${editor ? ' — Click to edit by property' : ''}`}
-                              onKeyDown={e => { if (e.key === ' ') e.stopPropagation(); }}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onDoubleClick={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectLayer(layer.id);
-                                onSeekKeyframe(kf.sceneTimeMs);
-                                if (editor) {
-                                  const id = keysOpen && selected && channel && channel.keyable.keyframes.some(
-                                    key => Math.abs(keyTimeMs(layer, key.t) - kf.sceneTimeMs) <= TIME_EPSILON_MS,
-                                  ) ? channel.id : kf.channelId;
-                                  setPickedChannel({ layerId: layer.id, id });
-                                  setKeysOpen(true);
-                                }
-                              }}
-                            >
-                              <span
-                                className={`wm-kf-diamond ${kf.effectOnly ? 'is-effect' : ''} ${
-                                  atPlayhead ? 'is-at-playhead' : ''
-                                }`}
-                              />
-                            </button>
-                          );
-                        })}
                       </div>
                     </div>
                   </div>
+                  {editor && propChannels.map((ch) => (
+                    <TimelinePropertyRow
+                      key={ch.id}
+                      layer={layer}
+                      channel={ch}
+                      editor={editor}
+                      currentTimeMs={currentTimeMs}
+                      totalTime={totalTime}
+                      fphs={fphs}
+                      onSeek={onSeekKeyframe}
+                      selected={keySelection.selected}
+                      dragDeltaMs={keySelection.dragDeltaMs}
+                      {...keySelection.handlers}
+                    />
+                  ))}
+                  </Fragment>
                 );
               })}
             </div>
+
+            {keySelection.overlays}
 
             {/* Synchronized Bookmark Vertical Guides, Active Snap Guide + Playhead */}
             <div className="wm-timeline-overlay">

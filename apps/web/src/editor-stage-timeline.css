@@ -470,116 +470,72 @@
   box-shadow: 0 0 7px rgba(20, 216, 163, 0.9);
 }
 
-/* --- Keyframe Diamonds Inside Clip Bars --- */
-.wm-kf-diamond-btn {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 13px;
-  height: 13px;
-  padding: 0;
-  border: none;
-  background: transparent;
+/* --- Twirled-down property rows (After Effects style) --- */
+.ae-tl-twirl {
+  flex: none;
   display: grid;
   place-items: center;
-  z-index: 7;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
   cursor: pointer;
-  pointer-events: auto;
+}
+.ae-tl-twirl svg { transition: transform 0.12s ease; }
+.ae-tl-twirl.is-open svg { transform: rotate(90deg); }
+.ae-tl-twirl:hover { color: var(--text-primary); }
+
+.wm-track-row.wm-prop-row, .wm-track-row.wm-prop-row:hover { height: 22px; background: #141414; }
+.wm-track-label.wm-prop-row-label { padding-left: 34px; gap: 6px; cursor: default; }
+.wm-prop-row-label .wm-track-name { flex: 1; min-width: 0; font-size: 11px; }
+.wm-kf-count { flex: none; color: var(--text-secondary); font-size: 10px; }
+
+.wm-prop-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wm-prop-name:hover { color: var(--text-primary); }
+
+.wm-kf-marquee {
+  position: fixed;
+  z-index: 50;
+  border: 1px solid rgba(46, 155, 255, 0.9);
+  background: rgba(46, 155, 255, 0.12);
+  pointer-events: none;
 }
 
-.wm-kf-diamond {
-  width: 6.5px;
-  height: 6.5px;
+.wm-prop-nav { display: flex; align-items: center; flex: none; }
+.wm-prop-nav button {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.wm-prop-nav button:disabled { opacity: 0.3; cursor: default; }
+.wm-prop-nav-key span {
+  width: 7px;
+  height: 7px;
   transform: rotate(45deg);
-  border-radius: 1px;
-  background: #facc15;
-  border: 1px solid #090d14;
-  box-shadow: 0 0 5px rgba(250, 204, 21, 0.65);
-  transition: transform 95ms ease, background 95ms ease, box-shadow 95ms ease;
+  border: 1px solid var(--text-secondary);
 }
+.wm-prop-nav-key.is-on span { background: var(--accent-bright); border-color: var(--accent-bright); }
 
-.wm-kf-diamond.is-effect {
-  background: #34d399;
-  box-shadow: 0 0 5px rgba(52, 211, 153, 0.65);
-}
-
-.wm-kf-diamond.is-at-playhead {
-  background: #38bdf8;
-  border-color: #f8fafc;
-  transform: rotate(45deg) scale(1.22);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.95);
-}
-
-.wm-kf-diamond-btn:hover .wm-kf-diamond {
-  transform: rotate(45deg) scale(1.36);
-  background: #fef08a;
-  border-color: #090d14;
-  box-shadow: 0 0 9px rgba(250, 204, 21, 0.95);
-}
-
-.wm-kf-diamond-btn:hover .wm-kf-diamond.is-effect {
-  background: #6ee7b7;
-  box-shadow: 0 0 9px rgba(52, 211, 153, 0.95);
-}
-
-/* The property lane shares the track gutter and zoom, but not the clip drag target. */
-.wm-kf-editor {
-  position: sticky;
-  top: 30px;
-  z-index: 11;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-strong);
-}
-
-.wm-kf-tools, .wm-kf-actions, .wm-kf-picker, .wm-kf-row {
-  display: flex;
-  align-items: center;
-}
-
-.wm-kf-tools {
-  position: sticky;
-  left: 0;
-  height: 34px;
-  gap: 10px;
-  padding: 0 10px;
-  overflow-x: auto;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.wm-kf-actions, .wm-kf-picker { gap: 3px; flex: none; }
-.wm-kf-picker { gap: 7px; color: var(--text-secondary); font-size: 11px; }
-.wm-kf-picker select {
-  width: clamp(100px, 16vw, 210px);
-  height: 25px;
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-size: 11px;
-}
-
-.wm-kf-hint, .wm-kf-count { color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
-.wm-kf-hint.is-live { color: var(--cyan); font-family: var(--font-mono); }
-.wm-kf-row { height: 29px; align-items: stretch; }
-.wm-kf-row-label { justify-content: space-between; cursor: default; }
-.wm-kf-count { flex: none; font-size: 10px; }
 .wm-kf-lane { position: relative; flex: 1; min-width: 0; overflow: clip; cursor: crosshair; }
-.wm-kf-span {
-  position: absolute;
-  top: 50%;
-  height: 2px;
-  background: var(--border-strong);
-  pointer-events: none;
-}
-
-.wm-kf-cursor {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 1px solid var(--rose);
-  pointer-events: none;
-}
 
 .wm-kf-point {
   position: absolute;
@@ -587,8 +543,8 @@
   transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 24px;
+  width: 16px;
+  height: 20px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -596,31 +552,28 @@
   cursor: grab;
 }
 
-.wm-kf-point span {
-  width: 9px;
-  height: 9px;
-  transform: rotate(45deg);
-  background: var(--bg-elevated);
-  border: 1.5px solid var(--text-secondary);
+.wm-kf-point svg {
+  fill: #a7a7a7;
+  stroke: #1c1c1c;
+  stroke-width: 0.8;
+  overflow: visible;
 }
 
 .wm-kf-point:hover, .wm-kf-point:focus-visible, .wm-kf-point.is-selected { z-index: 1; }
-.wm-kf-point:hover span, .wm-kf-point:focus-visible span { border-color: var(--text-primary); }
-.wm-kf-point.is-selected span, .wm-kf-point.is-dragging span {
-  background: var(--cyan);
-  border-color: var(--text-primary);
-}
-.wm-kf-point.is-dragging { cursor: grabbing; }
-.wm-kf-editor.is-locked .wm-kf-point { cursor: pointer; }
-.wm-kf-editor :focus-visible, .wm-kf-diamond-btn:focus-visible {
+.wm-kf-point:hover svg, .wm-kf-point:focus-visible svg { fill: var(--text-primary); }
+/* AE: selected keyframes turn the highlight colour */
+.wm-kf-point.is-selected svg { fill: #2e9bff; stroke: #0b2a48; }
+.wm-kf-point.is-dragging { cursor: grabbing; opacity: 0.85; }
+/* Keys past the layer's in/out points: kept, but they cannot change what is shown */
+.wm-kf-point.is-outside:not(.is-selected) svg { fill: #5d5d5d; }
+.wm-prop-row.is-locked .wm-kf-point { cursor: pointer; }
+.wm-prop-row :focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: -1px;
 }
 
 @media (max-width: 1024px) {
   .wm-timeline .wm-transport { overflow-x: auto; }
-  .wm-kf-tools { gap: 6px; }
-  .wm-kf-hint:not(.is-live) { display: none; }
 }
 
 /* --- Timeline Snap Guide & Live Drag Timing Pill --- */
@@ -675,3 +628,63 @@
     font-size: 10.5px;
   }
 }
+
+/* --- Graph panel: one easing curve, presets, Apply (beside Effect Controls) --- */
+.wm-graph-panel { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 10px; overflow-y: auto; }
+.wm-ease-stage { position: relative; flex: none; display: flex; justify-content: center; }
+/* Overlays: showing or hiding them never moves the graph. */
+.wm-ease-status,
+.wm-ease-note {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  z-index: 1;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.3;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #000;
+}
+.wm-ease-status { top: 2px; }
+.wm-ease-note { bottom: 2px; }
+.wm-ease-editor { display: block; flex: none; width: 100%; max-width: 320px; align-self: center; border-radius: 4px; background: #161616; touch-action: none; }
+.wm-ease-box { fill: #1d1d1d; stroke: #333; stroke-width: 1; }
+.wm-ease-grid line { stroke: rgba(255, 255, 255, 0.06); stroke-width: 1; }
+.wm-ease-arm { stroke: #2e9bff; stroke-width: 1.2; }
+.wm-ease-curve { fill: none; stroke: #f2f2f2; stroke-width: 2.2; stroke-linecap: round; }
+.wm-ease-end { fill: #8a8a8a; }
+.wm-ease-handle { fill: #2e9bff; stroke: #e6f2ff; stroke-width: 1.5; cursor: grab; }
+.wm-ease-handle:hover { fill: #5cb3ff; }
+.wm-ease-preview { position: relative; flex: none; height: 14px; margin: 0 6px; border-radius: 7px; background: #1b1b1b; }
+.wm-ease-ball {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2e9bff;
+  animation: wm-ease-run 1.2s infinite alternate;
+}
+@keyframes wm-ease-run { from { left: 3px; } to { left: calc(100% - 11px); } }
+.wm-ease-values { color: var(--text-muted); font-size: 10.5px; text-align: center; }
+.wm-ease-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.wm-ease-actions button,
+.wm-ease-preset {
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  background: #222;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.wm-ease-actions button { height: 26px; font-size: 11.5px; }
+.wm-ease-actions button.is-primary { border-color: #2e9bff; background: #1f4f80; color: #fff; }
+.wm-ease-actions button:hover:not(:disabled),
+.wm-ease-preset:hover { background: #2c2c2c; color: var(--text-primary); }
+.wm-ease-actions button.is-primary:hover:not(:disabled) { background: #2563a0; }
+.wm-ease-actions button:disabled { opacity: 0.4; cursor: default; }
+.wm-ease-presets { flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; }
+.wm-ease-preset { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; font-size: 10px; }
+.wm-ease-preset svg path { fill: none; stroke: #d8d8d8; stroke-width: 1.5; }
+.wm-ease-preset:hover svg path { stroke: #5cb3ff; }

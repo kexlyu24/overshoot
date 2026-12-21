@@ -1724,11 +1724,6 @@ textarea {
   background: var(--accent-bright);
 }
 
-.wm-kf-diamond.is-at-playhead {
-  background: var(--accent-bright);
-  box-shadow: none;
-}
-
 .wm-active-dot {
   background: var(--accent-bright);
   box-shadow: none;
@@ -2056,32 +2051,6 @@ textarea {
   backdrop-filter: none;
   border: 1px solid var(--accent-bright);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
-}
-
-.wm-kf-editor {
-  position: sticky;
-  top: 26px;
-  z-index: 20;
-  background: #171717;
-  border-bottom: 1px solid #2e2e2e;
-}
-
-.wm-kf-tools {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  background: #1b1b1b;
-  border-bottom: 1px solid #2c2c2c;
-}
-
-.wm-kf-cursor {
-  border-left: 1.5px solid var(--accent-bright);
-}
-
-.wm-kf-row-label {
-  width: var(--ae-tl-gutter, 288px);
-  min-width: var(--ae-tl-gutter, 288px);
-  z-index: 2;
 }
 
 /* ==========================================================================
